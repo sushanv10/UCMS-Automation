@@ -10,6 +10,15 @@ import re
 
 from utils.helpers import unique
 
+from test_data.common_test_data import (  # explicit re-export (td.<NAME>)
+    LABEL_TOO_LONG_MESSAGE as LABEL_TOO_LONG_MESSAGE,
+    REGION_NAME_REQUIRED_MESSAGE as REGION_NAME_REQUIRED_MESSAGE,
+    SCRIPT_TAG_PAYLOAD as SCRIPT_TAG_PAYLOAD,
+    SERVER_UNREACHABLE_MESSAGE as SERVER_UNREACHABLE_MESSAGE,
+    SQUARE_POLYGON_POINTS as SQUARE_POLYGON_POINTS,
+    UNAUTHENTICATED_MESSAGE as UNAUTHENTICATED_MESSAGE,
+)
+
 # ---------------------------------------------------------------------------
 # Confirmed UI copy (captured via Codegen)
 # ---------------------------------------------------------------------------
@@ -21,8 +30,8 @@ LOADING_TEXT = "Please wait…"                            # TC_024
 # ---------------------------------------------------------------------------
 # Expected validation / feedback messages
 # ---------------------------------------------------------------------------
-REGION_NAME_REQUIRED = "Region Name is required"
-REGION_NAME_TOO_LONG = "The label field must not be greater than 255 characters."
+REGION_NAME_REQUIRED = REGION_NAME_REQUIRED_MESSAGE
+REGION_NAME_TOO_LONG = LABEL_TOO_LONG_MESSAGE
 REGION_NAME_DUPLICATE = "Region Already exists"          # currently unused (TC_019 allows duplicates)
 
 # Success / error notifications (adjust to the exact app wording once confirmed)
@@ -33,8 +42,6 @@ PERMISSION_ERROR_PATTERN = re.compile(                                          
     r"permission|unauthori[sz]ed|forbidden|not allowed|not authori[sz]ed|403",
     re.IGNORECASE,
 )
-UNAUTHENTICATED_MESSAGE = "Unauthenticated."                                           # TC_021
-SERVER_UNREACHABLE_MESSAGE = "Unable to reach the server. Check your connection and try again."  # TC_018
 
 # ---------------------------------------------------------------------------
 # Field-length boundaries (TC_008, TC_009)
@@ -63,7 +70,7 @@ REGION_NAME_OFFLINE_TEST = "Temp Region Offline Test"    # TC_018
 REGION_NAME_SESSION_CLEARED_TEST = "Session Cleared Region"  # TC_021
 
 # Created by the test (base names - the test adds a unique suffix)
-SCRIPT_INJECTION_PAYLOAD = "<script>alert(1)</script>"   # TC_010
+SCRIPT_INJECTION_PAYLOAD = SCRIPT_TAG_PAYLOAD  # TC_010
 SCRIPT_PAYLOAD_TEXT = "alert(1)"                         # TC_010: must not appear in a <script> element
 SINGLE_CHARACTER_REGION_NAME = "R"                       # TC_011 (cannot be made unique - counted instead)
 TRIMMED_REGION_NAME = "Test Region Untrimmed"            # TC_013
@@ -80,7 +87,7 @@ REGION_NAME_UNAUTHORIZED_TEST = "Test Region Unauthorized"  # TC_026 (saved only
 # Coverage polygon: relative (x, y) click positions inside the modal map
 # (used where the test steps say "draw a polygon": 005, 016, 018, 020, 021, 024, 026)
 # ---------------------------------------------------------------------------
-POLYGON_POINTS = [(0.30, 0.30), (0.70, 0.30), (0.70, 0.70), (0.30, 0.70)]
+POLYGON_POINTS = SQUARE_POLYGON_POINTS
 
 # ---------------------------------------------------------------------------
 # API route pattern used to intercept create-region requests for

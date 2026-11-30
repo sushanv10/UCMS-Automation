@@ -8,6 +8,17 @@ if missing. Scenario-specific rows use the fixed sheet names too (ensure-only).
 import math
 import re
 
+from test_data.common_test_data import (  # explicit re-export (td.<NAME>)
+    COVERAGE_AREA_LABEL as COVERAGE_AREA_LABEL,
+    LARGE_SQUARE_POLYGON_POINTS as LARGE_SQUARE_POLYGON_POINTS,
+    NO_POLYGON_MESSAGE as NO_POLYGON_MESSAGE,
+    SCRIPT_TAG_PAYLOAD as SCRIPT_TAG_PAYLOAD,
+    SMALL_TRIANGLE_POLYGON_POINTS as SMALL_TRIANGLE_POLYGON_POINTS,
+    SQUARE_POLYGON_POINTS as SQUARE_POLYGON_POINTS,
+    STATUS_ACTIVE as STATUS_ACTIVE,
+    STATUS_INACTIVE as STATUS_INACTIVE,
+)
+
 # ---------------------------------------------------------------------------
 # Primary hierarchy (ensure-only)
 # ---------------------------------------------------------------------------
@@ -37,7 +48,7 @@ ROW_LONG_REGION = "Row_Details_Long_Region_Test"
 ROW_DELETE_PARENT = "Row_Details_Delete_Parent_Test"
 ROW_DELETE_ROW = "Row_Details_Delete_Row_Test"
 ROW_SQL = "' OR '1'='1"
-ROW_SCRIPT = "<script>alert(1)</script>"
+ROW_SCRIPT = SCRIPT_TAG_PAYLOAD
 ROW_UNICODE = "बागमती पंक्ति"
 ROW_LONG = "Row_Details_Long_Name_Test"
 ROW_SPECIAL = 'Row & <Details> "Test"'
@@ -66,12 +77,8 @@ ID_LABEL = "ID"
 LABEL_LABEL = "Label"
 NETWORK_LABEL = "Network"
 STATUS_LABEL = "Status"
-COVERAGE_AREA_LABEL = "Coverage area"
 EDIT_BUTTON = "Edit"
 CLOSE_BUTTON = "Close"
-STATUS_ACTIVE = "Active"
-STATUS_INACTIVE = "Inactive"
-NO_POLYGON_MESSAGE = "No coverage polygon defined."
 POLYGON_INFO_PATTERN = r"Polygon defined with\s+\d+\s+vertices?"
 NO_ROW_MESSAGE = re.compile(r"no\s+row", re.IGNORECASE)
 
@@ -92,14 +99,14 @@ def polygon_caption(vertices: int) -> str:
 # Polygons
 # ---------------------------------------------------------------------------
 # Parent network (Add Network) – 4 vertices covering most of the map
-NETWORK_POLYGON_POINTS = [(0.10, 0.10), (0.90, 0.10), (0.90, 0.90), (0.10, 0.90)]
+NETWORK_POLYGON_POINTS = LARGE_SQUARE_POLYGON_POINTS
 
 # Row 3-vertex polygon
-ROW_POLYGON_POINTS = [(0.40, 0.40), (0.60, 0.40), (0.50, 0.60)]
+ROW_POLYGON_POINTS = SMALL_TRIANGLE_POLYGON_POINTS
 ROW_POLYGON_VERTEX_COUNT = 3
 
 # Precision 4-vertex rectangle
-PRECISION_POLYGON_POINTS = [(0.30, 0.30), (0.70, 0.30), (0.70, 0.70), (0.30, 0.70)]
+PRECISION_POLYGON_POINTS = SQUARE_POLYGON_POINTS
 PRECISION_VERTEX_COUNT = 4
 
 # TC_024 - vertex inserted in the middle of the top edge in Edit Row

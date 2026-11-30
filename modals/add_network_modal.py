@@ -8,10 +8,11 @@ import re
 
 from playwright.sync_api import Page, expect
 
+from modals.base_modal import ActiveToggleMixin, FormModal
 from test_data import add_network_test_data as td
 
 
-class AddNetworkModal:
+class AddNetworkModal(ActiveToggleMixin, FormModal):
     """
     Page Object for the Catalog - Add Network modal.
 
@@ -19,14 +20,18 @@ class AddNetworkModal:
     Network Explorer.
     """
 
+    OPEN_TIMEOUT = 15000
+    CLOSE_TIMEOUT = 10000
+
     def __init__(self, page: Page):
-        self.page = page
+        super().__init__(page)
 
         # -----------------------------------------------------------
         # Modal chrome
         # -----------------------------------------------------------
         self.modal_heading = page.get_by_role("heading", name=td.MODAL_TITLE)
         self.close_button = page.get_by_title("Close")
+        self.close_x = self.close_button
 
         # Region context banner (read-only)
         self.region_banner = page.get_by_text(
@@ -84,62 +89,60 @@ class AddNetworkModal:
         # -----------------------------------------------------------
         self.success_toast = page.get_by_text(td.NETWORK_ADDED_SUCCESS_PATTERN).first
         self.unauthenticated_error_toast = page.get_by_text(
-            td.NETWORK_ERROR_PATTERN, exact=True
+            td.UNAUTHENTICATED_MESSAGE, exact=True
         )
         self.server_unreachable_error_toast = page.get_by_text(
-            td.SESSION_ERROR_PATTERN, exact=True
+            td.SERVER_UNREACHABLE_MESSAGE, exact=True
         )
         self.error_toast = page.get_by_role("alert")
-
-    # =================================================================
-    # Open / close
-    # =================================================================
-    def verify_modal_open(self):
-        expect(self.modal_heading).to_be_visible(timeout=15000)
-
-    def verify_modal_closed(self):
-        expect(self.modal_heading).to_be_hidden(timeout=10000)
-
-    def close_via_x(self):
-        expect(self.close_button).to_be_visible()
-        self.close_button.click()
-
-    def cancel(self):
-        expect(self.cancel_button).to_be_visible()
-        self.cancel_button.click()
-
-    def click_outside_to_dismiss(self):
-        """Click the dimmed backdrop outside the modal to dismiss it."""
-        # Click near top-left of the page, away from the centered modal.
-        self.page.mouse.click(10, 10)
 
     # =================================================================
     # Form actions
     # =================================================================
     def fill_network_name(self, name: str):
-        expect(self.network_name_input).to_be_visible()
-        self.network_name_input.fill(name)
+        self._fill_when_visible(self.network_name_input, name)
 
     def clear_network_name(self):
         self.network_name_input.fill("")
 
     def fill_details(self, text: str):
-        expect(self.details_input).to_be_visible()
-        self.details_input.fill(text)
+        self._fill_when_visible(self.details_input, text)
 
     def clear_details(self):
         self.details_input.fill("")
 
-    def set_active(self, checked: bool):
-        expect(self.active_checkbox).to_be_visible()
-        if checked:
-            self.active_checkbox.check()
-        else:
-            self.active_checkbox.uncheck()
-
     def submit(self):
-        expect(self.submit_button).to_be_visible()
-        self.submit_button.click()
+        self._click_when_visible(self.submit_button)
+
+    def create_network(
+        self,
+        name: str,
+        *,
+        details: str = "",
+        active: bool = True,
+        polygon_points: list[tuple[float, float]] | None = None,
+    ):
+        """
+        Fill the OPEN modal, optionally draw a coverage polygon, submit and
+        wait for the modal to close. `polygon_points=None` leaves the map empty.
+        """
+        self.verify_modal_open()
+        self.fill_network_name(name)
+        if details:
+            self.fill_details(details)
+        self.set_active(active)
+        if polygon_points:
+            self.draw_coverage_polygon(polygon_points)
+        self.submit()
+        self.verify_modal_closed()
+
+    def fill_minimal_and_submit(self, name: str, details: str = ""):
+        """Fill name (and optional details), draw the polygon, then submit."""
+        self.fill_network_name(name)
+        if details:
+            self.fill_details(details)
+        self.draw_coverage_polygon()
+        self.submit()
 
     def press_enter_on_name(self):
         self.network_name_input.press("Enter")
@@ -152,20 +155,7 @@ class AddNetworkModal:
         Tests that need a valid polygon may call this; pure coverage / UI
         cases leave the map empty.
         """
-        points = points or td.POLYGON_POINTS
-        expect(self.map_container).to_be_visible()
-        self.page.wait_for_timeout(300)
-
-        box = self.map_container.bounding_box()
-        assert box, "Coverage map is not visible"
-        for rel_x, rel_y in points:
-            self.page.mouse.click(
-                box["x"] + box["width"] * rel_x,
-                box["y"] + box["height"] * rel_y,
-            )
-            self.page.wait_for_timeout(250)
-        # Allow Leaflet to finish the polygon after the last vertex.
-        self.page.wait_for_timeout(400)
+        self._draw_polygon(self.map_container, points or td.POLYGON_POINTS)
 
     # =================================================================
     # Assertions
@@ -188,39 +178,28 @@ class AddNetworkModal:
     def verify_details_value(self, expected: str):
         expect(self.details_input).to_have_value(expected)
 
-    def verify_submit_disabled(self):
-        expect(self.submit_button).to_be_disabled()
-
-    def verify_submit_enabled(self):
-        expect(self.submit_button).to_be_enabled()
-
     def verify_form_elements_visible(self):
         """Every element listed in TC_003."""
-        expect(self.modal_heading).to_be_visible()
-        expect(self.close_button).to_be_visible()
-        expect(self.region_banner).to_be_visible()
-        expect(self.network_name_label).to_be_visible()
-        expect(self.network_name_input).to_be_visible()
-        expect(self.details_label).to_be_visible()
-        expect(self.details_input).to_be_visible()
-        expect(self.coverage_area_label).to_be_visible()
-        expect(self.map_container).to_be_visible()
-        expect(self.active_checkbox).to_be_visible()
-        expect(self.cancel_button).to_be_visible()
-        expect(self.submit_button).to_be_visible()
+        self._expect_all_visible(
+            self.modal_heading,
+            self.close_button,
+            self.region_banner,
+            self.network_name_label,
+            self.network_name_input,
+            self.details_label,
+            self.details_input,
+            self.coverage_area_label,
+            self.map_container,
+            self.active_checkbox,
+            self.cancel_button,
+            self.submit_button,
+        )
 
     def verify_network_name_has_focus(self):
-        # Prefer Playwright's focused assertion; fall back to activeElement check
-        # for environments where autofocus is delayed slightly.
-        try:
-            expect(self.network_name_input).to_be_focused(timeout=3000)
-        except AssertionError:
-            is_active = self.network_name_input.evaluate(
-                "el => el === document.activeElement"
-            )
-            assert is_active, (
-                "Network Name field does not have keyboard focus on modal open"
-            )
+        self._expect_focus_with_fallback(
+            self.network_name_input,
+            "Network Name field does not have keyboard focus on modal open",
+        )
 
     def verify_required_asterisk_on_network_name(self):
         """An asterisk (*) is shown next to the Network Name label."""
@@ -254,23 +233,15 @@ class AddNetworkModal:
         Start in Network Name, press Tab repeatedly and return the labels of
         the known controls in the order they received focus.
         """
-        known = {
-            "name": self.network_name_input,
-            "details": self.details_input,
-            "active": self.active_checkbox,
-            "zoom_in": self.leaflet_zoom_in_button,
-            "zoom_out": self.leaflet_zoom_out_button,
-            "cancel": self.cancel_button,
-            "submit": self.submit_button,
-        }
-        self.network_name_input.focus()
-        order = ["name"]
-        for _ in range(max_steps):
-            self.page.keyboard.press("Tab")
-            for label, locator in known.items():
-                if locator.count() and locator.first.evaluate(
-                    "el => el === document.activeElement"
-                ):
-                    order.append(label)
-                    break
-        return order
+        return self._tab_focus_order(
+            {
+                "name": self.network_name_input,
+                "details": self.details_input,
+                "active": self.active_checkbox,
+                "zoom_in": self.leaflet_zoom_in_button,
+                "zoom_out": self.leaflet_zoom_out_button,
+                "cancel": self.cancel_button,
+                "submit": self.submit_button,
+            },
+            max_steps,
+        )

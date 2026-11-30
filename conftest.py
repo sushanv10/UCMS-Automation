@@ -87,7 +87,6 @@ def restricted_credentials():
 # ============================================================================
 # AUTHENTICATION / SESSION DIAGNOSTICS
 # ============================================================================
-
 @pytest.fixture
 def auth_debug(page):
     """
@@ -207,56 +206,6 @@ def auth_debug(page):
         print("=" * 70 + "\n")
 
     return log_state
-
-
-@pytest.fixture
-def auth_network_debug(page):
-    """
-    Capture authentication-related network responses.
-
-    This is intended mainly for debugging session/login issues.
-
-    It does not modify requests or responses.
-    """
-
-    def log_response(response):
-        url = response.url.lower()
-
-        relevant_keywords = (
-            "login",
-            "logout",
-            "session",
-            "auth",
-            "token",
-            "user",
-        )
-
-        if not any(keyword in url for keyword in relevant_keywords):
-            return
-
-        print("\n" + "-" * 70)
-        print("AUTH NETWORK RESPONSE")
-        print("-" * 70)
-
-        print(f"Status : {response.status}")
-        print(f"Method : {response.request.method}")
-        print(f"Type   : {response.request.resource_type}")
-        print(f"URL    : {response.url}")
-
-        try:
-            set_cookie = response.headers.get("set-cookie")
-
-            if set_cookie:
-                print(f"Set-Cookie: {set_cookie}")
-
-        except Exception as error:
-            print(f"Could not read response headers: {error}")
-
-        print("-" * 70)
-
-    page.on("response", log_response)
-
-    return log_response
 
 
 # ============================================================================

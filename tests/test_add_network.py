@@ -8,13 +8,20 @@ from dataclasses import dataclass
 import pytest
 from playwright.sync_api import Page, expect, Route
 
+from flows.auth_flow import login_and_open_coverage
+from flows.coverage_flow import (
+    CoveragePanel,
+    ensure_region,
+    expect_absent_after_reload,
+    expect_visible_or_reload,
+    reload_coverage,
+)
 from modals.add_network_modal import AddNetworkModal
 from modals.add_region_modal import AddRegionModal
-from modals.network_details_modal import NetworkDetailsModal
-from pages.login_page import LoginPage
 from pages.network_explorer_page import NetworkExplorerPage
 from test_data import add_network_test_data as td
-from utils.helpers import _unique_numeric, _unique_with_length, unique
+from utils.helpers import unique, unique_numeric, unique_with_length
+from utils.session import clear_session, expect_session_rejected
 
 pytestmark = pytest.mark.add_network
 
@@ -27,28 +34,10 @@ class Ctx:
     """Shared objects available to each Add Network test."""
     page: Page
     explorer: NetworkExplorerPage
-    tree: NetworkDetailsModal
+    tree: CoveragePanel
     add: AddNetworkModal
     region: str
     region_id: str = ""
-
-
-def _ensure_region(page: Page, tree: NetworkDetailsModal, name: str):
-    """
-    Create the region through Add Region (no polygon) ONLY if it is not
-    already present in the Coverage tree.
-    """
-    expect(
-        page.locator("button").filter(has_text=re.compile(r"^Region:\s")).first
-    ).to_be_visible(timeout=15000)
-
-    if tree.region_rows(name).count() == 0:
-        add_region = AddRegionModal(page)
-        add_region.open()
-        add_region.fill_region_name(name)
-        add_region.submit()
-        add_region.verify_modal_closed()
-        expect(tree.region_rows(name).first).to_be_visible(timeout=15000)
 
 
 def _prepare(
@@ -62,22 +51,11 @@ def _prepare(
     Log in, open Coverage, ensure the region exists, and optionally open
     the Add Network modal for that region.
     """
-    login_page = LoginPage(page)
-    explorer = NetworkExplorerPage(page)
-    tree = NetworkDetailsModal(page)
+    explorer = login_and_open_coverage(page, credentials)
+    tree = CoveragePanel(page)
     add = AddNetworkModal(page)
-    username, password = credentials
 
-    login_page.navigate()
-    login_page.verify_login_page_visible()
-    login_page.login(username, password)
-    login_page.verify_login_successful()
-
-    explorer.verify_page_loaded()
-    explorer.open_coverage_panel()
-    explorer.verify_coverage_panel_open()
-
-    _ensure_region(page, tree, region)
+    ensure_region(page, tree, region)
     region_id = tree.get_region_id(region)
 
     if open_add_network:
@@ -94,35 +72,9 @@ def _prepare(
     )
 
 
-def _fill_minimal_and_submit(ctx: Ctx, name: str, details: str = ""):
-    """Fill name (and optional details), draw the polygon, then submit."""
-    ctx.add.fill_network_name(name)
-    if details:
-        ctx.add.fill_details(details)
-    ctx.add.draw_coverage_polygon()
-    ctx.add.submit()
-
-
-def _reload_coverage(ctx: Ctx):
-    """
-    Reload the page, reopen Coverage and expand the original region.
-
-    The Coverage tree only shows newly created networks after a reload
-    (same behaviour observed in Edit Network tests).
-    """
-    ctx.page.reload(wait_until="domcontentloaded")
-    ctx.explorer.verify_page_loaded()
-    ctx.explorer.open_coverage_panel()
-    ctx.explorer.verify_coverage_panel_open()
-
-    region_row = ctx.tree.region_rows(ctx.region).first
-    expect(region_row).to_be_visible(timeout=15000)
-
-    refreshed_region_id = ctx.tree.get_region_id(ctx.region)
-    assert refreshed_region_id == ctx.region_id, (
-        f"Region ID changed after reload. "
-        f"Expected: {ctx.region_id}, Actual: {refreshed_region_id}"
-    )
+def _reload_and_expand(ctx: Ctx):
+    """Reload Coverage; the region may be collapsed afterwards, so expand it again."""
+    reload_coverage(ctx)
     ctx.tree.expand_region(ctx.region)
 
 
@@ -133,33 +85,21 @@ def _expect_network_in_tree(ctx: Ctx, name: str, timeout: int = 15000):
     Wait for the live tree update first.
     If the network is missing, reload Coverage and retry.
     """
-
     ctx.tree.expand_region(ctx.region)
-
-    row = ctx.tree.network_rows(ctx.region_id, name).first
-
-    try:
-        expect(row).to_be_visible(timeout=min(timeout, 3000))
-        return
-    except AssertionError:
-        pass
-
-    # Reload server-backed Coverage tree.
-    _reload_coverage(ctx)
-
-    # Region may be collapsed after reloading.
-    ctx.tree.expand_region(ctx.region)
-
-    row = ctx.tree.network_rows(ctx.region_id, name).first
-
-    expect(row).to_be_visible(timeout=timeout)
-
+    expect_visible_or_reload(
+        lambda: ctx.tree.network_rows(ctx.region_id, name).first,
+        lambda: _reload_and_expand(ctx),
+        timeout=timeout,
+    )
 
 
 def _expect_network_not_in_tree(ctx: Ctx, name: str):
     """Assert the network is absent under the region (reload-aware)."""
-    _reload_coverage(ctx)
-    expect(ctx.tree.network_rows(ctx.region_id, name)).to_have_count(0, timeout=5000)
+    expect_absent_after_reload(
+        lambda: ctx.tree.network_rows(ctx.region_id, name),
+        lambda: reload_coverage(ctx),
+        timeout=5000,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -406,7 +346,7 @@ def test_TC_ADD_NETWORK_019_minimum_length_name(page, credentials):
     name = unique(td.NAME_SINGLE_CHAR)
     ctx = _prepare(page, credentials)
 
-    _fill_minimal_and_submit(ctx, name)
+    ctx.add.fill_minimal_and_submit(name)
     ctx.add.verify_modal_closed()
     _expect_network_in_tree(ctx, name)
 
@@ -416,11 +356,11 @@ def test_TC_ADD_NETWORK_019_minimum_length_name(page, credentials):
 # ---------------------------------------------------------------------------
 def test_TC_ADD_NETWORK_020_boundary_254_characters(page, credentials):
     """TC_020: Network Name of 254 characters is accepted."""
-    name = _unique_with_length(254, td.LENGTH_254_FILLER)
+    name = unique_with_length(254, td.LENGTH_254_FILLER)
     assert len(name) == 254
     ctx = _prepare(page, credentials)
 
-    _fill_minimal_and_submit(ctx, name)
+    ctx.add.fill_minimal_and_submit(name)
     ctx.add.verify_modal_closed()
     _expect_network_in_tree(ctx, name)
 
@@ -430,11 +370,11 @@ def test_TC_ADD_NETWORK_020_boundary_254_characters(page, credentials):
 # ---------------------------------------------------------------------------
 def test_TC_ADD_NETWORK_021_maximum_length_255(page, credentials):
     """TC_021: Network Name of exactly 255 characters is accepted."""
-    name = _unique_with_length(255, td.MAX_LENGTH_FILLER)
+    name = unique_with_length(255, td.MAX_LENGTH_FILLER)
     assert len(name) == 255
     ctx = _prepare(page, credentials)
 
-    _fill_minimal_and_submit(ctx, name)
+    ctx.add.fill_minimal_and_submit(name)
     ctx.add.verify_modal_closed()
     _expect_network_in_tree(ctx, name)
 
@@ -444,10 +384,10 @@ def test_TC_ADD_NETWORK_021_maximum_length_255(page, credentials):
 # ---------------------------------------------------------------------------
 def test_TC_ADD_NETWORK_022_numeric_name(page, credentials):
     """TC_022: Numeric-only Network Name is accepted."""
-    name = _unique_numeric(td.NAME_NUMERIC)
+    name = unique_numeric(td.NAME_NUMERIC)
     ctx = _prepare(page, credentials)
 
-    _fill_minimal_and_submit(ctx, name)
+    ctx.add.fill_minimal_and_submit(name)
     ctx.add.verify_modal_closed()
     _expect_network_in_tree(ctx, name)
 
@@ -460,7 +400,7 @@ def test_TC_ADD_NETWORK_023_alphanumeric_name(page, credentials):
     name = unique(td.NAME_ALPHANUMERIC)
     ctx = _prepare(page, credentials)
 
-    _fill_minimal_and_submit(ctx, name)
+    ctx.add.fill_minimal_and_submit(name)
     ctx.add.verify_modal_closed()
     _expect_network_in_tree(ctx, name)
 
@@ -473,7 +413,7 @@ def test_TC_ADD_NETWORK_024_special_characters_name(page, credentials):
     name = unique(td.NAME_SPECIAL_CHARS)
     ctx = _prepare(page, credentials)
 
-    _fill_minimal_and_submit(ctx, name)
+    ctx.add.fill_minimal_and_submit(name)
     ctx.add.verify_modal_closed()
     _expect_network_in_tree(ctx, name)
 
@@ -486,7 +426,7 @@ def test_TC_ADD_NETWORK_025_unicode_nepali_name(page, credentials):
     name = unique(td.NAME_UNICODE_NEPALI)
     ctx = _prepare(page, credentials)
 
-    _fill_minimal_and_submit(ctx, name)
+    ctx.add.fill_minimal_and_submit(name)
     ctx.add.verify_modal_closed()
     _expect_network_in_tree(ctx, name)
 
@@ -509,7 +449,7 @@ def test_TC_ADD_NETWORK_026_leading_trailing_spaces_trimmed(page, credentials):
     entered = f" {base} "
     ctx = _prepare(page, credentials)
 
-    _fill_minimal_and_submit(ctx, entered)
+    ctx.add.fill_minimal_and_submit(entered)
     ctx.add.verify_modal_closed()
     _expect_network_in_tree(ctx, base)
     expect(ctx.tree.network_rows(ctx.region_id, entered.strip())).to_have_count(1)
@@ -523,7 +463,7 @@ def test_TC_ADD_NETWORK_027_create_with_valid_details(page, credentials):
     name = unique(td.NAME_DETAILS_VALID)
     ctx = _prepare(page, credentials)
 
-    _fill_minimal_and_submit(ctx, name, details=td.DETAILS_VALID)
+    ctx.add.fill_minimal_and_submit(name, details=td.DETAILS_VALID)
     ctx.add.verify_modal_closed()
     _expect_network_in_tree(ctx, name)
 
@@ -541,7 +481,7 @@ def test_TC_ADD_NETWORK_028_create_with_empty_details(page, credentials):
     name = unique(td.NAME_EMPTY_DETAILS)
     ctx = _prepare(page, credentials)
 
-    _fill_minimal_and_submit(ctx, name, details="")
+    ctx.add.fill_minimal_and_submit(name, details="")
     ctx.add.verify_modal_closed()
     _expect_network_in_tree(ctx, name)
 
@@ -554,7 +494,7 @@ def test_TC_ADD_NETWORK_029_details_multiline(page, credentials):
     name = unique(td.NAME_MULTILINE_DETAILS)
     ctx = _prepare(page, credentials)
 
-    _fill_minimal_and_submit(ctx, name, details=td.DETAILS_MULTILINE)
+    ctx.add.fill_minimal_and_submit(name, details=td.DETAILS_MULTILINE)
     ctx.add.verify_modal_closed()
     _expect_network_in_tree(ctx, name)
 
@@ -573,7 +513,7 @@ def test_TC_ADD_NETWORK_030_details_special_and_unicode(page, credentials):
     name = unique(td.NAME_SPECIAL_DETAILS)
     ctx = _prepare(page, credentials)
 
-    _fill_minimal_and_submit(ctx, name, details=td.DETAILS_SPECIAL_UNICODE)
+    ctx.add.fill_minimal_and_submit(name, details=td.DETAILS_SPECIAL_UNICODE)
     ctx.add.verify_modal_closed()
     _expect_network_in_tree(ctx, name)
 
@@ -586,7 +526,7 @@ def test_TC_ADD_NETWORK_031_whitespace_only_details(page, credentials):
     name = unique(td.NAME_WHITESPACE_DETAILS)
     ctx = _prepare(page, credentials)
 
-    _fill_minimal_and_submit(ctx, name, details=td.DETAILS_WHITESPACE_ONLY)
+    ctx.add.fill_minimal_and_submit(name, details=td.DETAILS_WHITESPACE_ONLY)
     ctx.add.verify_modal_closed()
     _expect_network_in_tree(ctx, name)
 
@@ -688,7 +628,7 @@ def test_TC_ADD_NETWORK_036_create_request_references_parent_region(page, creden
 
     ctx.page.route(re.compile(td.CREATE_NETWORK_API_ROUTE_PATTERN), _capture)
     try:
-        _fill_minimal_and_submit(ctx, name)
+        ctx.add.fill_minimal_and_submit(name)
         ctx.add.verify_modal_closed()
         _expect_network_in_tree(ctx, name)
         body = captured.get("post_data", "")
@@ -877,14 +817,14 @@ def test_TC_ADD_NETWORK_046_duplicate_name_in_same_region(page, credentials):
     base = unique(td.NAME_DUPLICATE_TEST)
     ctx = _prepare(page, credentials)
 
-    _fill_minimal_and_submit(ctx, base)
+    ctx.add.fill_minimal_and_submit(base)
     ctx.add.verify_modal_closed()
     _expect_network_in_tree(ctx, base)
 
     # Second create with the same name
     ctx.tree.open_add_network(ctx.region)
     ctx.add.verify_modal_open()
-    _fill_minimal_and_submit(ctx, base)
+    ctx.add.fill_minimal_and_submit(base)
     ctx.add.verify_modal_closed()
     ctx.tree.expand_region(ctx.region)
     expect(ctx.tree.network_rows(ctx.region_id, base)).to_have_count(2, timeout=15000)
@@ -922,7 +862,7 @@ def test_TC_ADD_NETWORK_048_html_injection_in_details(page, credentials):
     name = unique(td.NAME_XSS_DETAILS)
     ctx = _prepare(page, credentials)
 
-    _fill_minimal_and_submit(ctx, name, details=td.HTML_INJECTION_DETAILS)
+    ctx.add.fill_minimal_and_submit(name, details=td.HTML_INJECTION_DETAILS)
     ctx.add.verify_modal_closed()
     _expect_network_in_tree(ctx, name)
 
@@ -1015,16 +955,12 @@ def test_TC_ADD_NETWORK_051_cleared_session_blocks_create(page, credentials):
     ctx.add.draw_coverage_polygon()
 
     # Clear cookies / storage to invalidate session
-    ctx.page.context.clear_cookies()
-    ctx.page.evaluate("() => { localStorage.clear(); sessionStorage.clear(); }")
+    clear_session(ctx.page)
 
     ctx.add.submit()
     ctx.page.wait_for_timeout(2000)
 
-    try:
-        expect(ctx.add.unauthenticated_error_toast).to_be_visible(timeout=8000)
-    except AssertionError:
-        expect(ctx.page).to_have_url(re.compile(r".*/login"), timeout=10000)
+    expect_session_rejected(ctx.page, ctx.add.unauthenticated_error_toast)
 
 
 # ---------------------------------------------------------------------------
@@ -1037,7 +973,7 @@ def test_TC_ADD_NETWORK_052_network_appears_without_refresh(page, credentials):
         page, credentials, region=td.REGION_HIERARCHY, open_add_network=True
     )
 
-    _fill_minimal_and_submit(ctx, name)
+    ctx.add.fill_minimal_and_submit(name)
     ctx.add.verify_modal_closed()
 
     # Coverage tree may automatically collapse after network creation.

@@ -17,15 +17,14 @@ from dataclasses import dataclass
 import pytest
 from playwright.sync_api import Page, expect
 
-from modals.add_network_modal import AddNetworkModal
-from modals.add_region_modal import AddRegionModal
-from modals.add_row_modal import AddRowModal
+from flows.auth_flow import login_and_open_coverage
+from flows.coverage_flow import CoveragePanel, ensure_region, ensure_row
+from flows.coverage_flow import ensure_network as _flow_ensure_network
 from modals.network_details_modal import NetworkDetailsModal
 from modals.row_details_modal import RowDetailsModal
-from pages.login_page import LoginPage
 from pages.network_explorer_page import NetworkExplorerPage
 from test_data import row_details_test_data as td
-from utils.helpers import unique  # noqa: F401  (kept for other suites / compatibility)
+
 
 pytestmark = pytest.mark.row_details
 
@@ -37,7 +36,7 @@ pytestmark = pytest.mark.row_details
 class Ctx:
     page: Page
     explorer: NetworkExplorerPage
-    tree: NetworkDetailsModal
+    tree: CoveragePanel
     details: RowDetailsModal
     region: str
     network: str
@@ -50,166 +49,57 @@ class Ctx:
 # ---------------------------------------------------------------------------
 # Setup helpers
 # ---------------------------------------------------------------------------
-def _login_and_open_coverage(page: Page, credentials: tuple[str, str]):
-    login_page = LoginPage(page)
-    explorer = NetworkExplorerPage(page)
-    tree = NetworkDetailsModal(page)
-    username, password = credentials
-
-    login_page.navigate()
-    login_page.verify_login_page_visible()
-    login_page.login(username, password)
-    login_page.verify_login_successful()
-
-    explorer.verify_page_loaded()
-    explorer.open_coverage_panel()
-    explorer.verify_coverage_panel_open()
-    return explorer, tree
-
-
-def _ensure_region(page: Page, tree: NetworkDetailsModal, name: str) -> None:
-    expect(
-        page.locator("button").filter(has_text=re.compile(r"^Region:\s")).first
-    ).to_be_visible(timeout=15000)
-    page.wait_for_load_state("networkidle")  # let the tree finish loading
-    if tree.region_rows(name).count() == 0:
-        add_region = AddRegionModal(page)
-        add_region.open()
-        add_region.fill_region_name(name)
-        add_region.submit()
-        add_region.verify_modal_closed()
-        expect(tree.region_rows(name).first).to_be_visible(timeout=15000)
-
-
-def _create_network(
-    page: Page,
-    tree: NetworkDetailsModal,
-    explorer: NetworkExplorerPage,
-    region_name: str,
-    network_name: str,
-    *,
-    active: bool = True,
-) -> None:
-    add_network = AddNetworkModal(page)
-    tree.open_add_network(region_name)
-    add_network.verify_modal_open()
-    add_network.fill_network_name(network_name)
-    add_network.set_active(active)
-    add_network.draw_coverage_polygon(td.NETWORK_POLYGON_POINTS)
-    add_network.submit()
-    add_network.verify_modal_closed()
-
-    page.reload(wait_until="domcontentloaded")
-    explorer.verify_page_loaded()
-    explorer.open_coverage_panel()
-    explorer.verify_coverage_panel_open()
-    expect(tree.region_rows(region_name).first).to_be_visible(timeout=15000)
-    tree.expand_region(region_name)  # reload collapses the tree, so re-expand
-    region_id = tree.get_region_id(region_name)
-    expect(tree.network_rows(region_id, network_name).first).to_be_visible(
-        timeout=15000
-    )
-
-
 def _ensure_network(
     page: Page,
-    tree: NetworkDetailsModal,
+    tree: CoveragePanel,
     explorer: NetworkExplorerPage,
     region_name: str,
     network_name: str,
     *,
     active: bool = True,
 ) -> None:
-    _ensure_region(page, tree, region_name)
-    region_id = tree.get_region_id(region_name)
-    tree.expand_region(region_name)
-    if tree.network_rows(region_id, network_name).count() == 0:
-        _create_network(
-            page, tree, explorer, region_name, network_name, active=active
-        )
-
-
-def _create_row(
-    page: Page,
-    tree: NetworkDetailsModal,
-    explorer: NetworkExplorerPage,
-    region_name: str,
-    network_name: str,
-    row_name: str,
-    *,
-    active: bool = True,
-    polygon_points: list[tuple[float, float]] | None = None,
-    typed_name: str | None = None,
-    details: str | None = None,
-    remarks: str | None = None,
-) -> None:
-    """
-    typed_name: text typed in Row Name when it differs from the saved name
-                (e.g. leading/trailing spaces that the system trims).
-    details / remarks: optional text for the Details and Remarks fields.
-    """
-    add_row = AddRowModal(page)
-    network_id = tree.open_add_row(region_name, network_name)
-    add_row.verify_modal_open()
-    add_row.fill_row_name(typed_name if typed_name is not None else row_name)
-    if details is not None:
-        page.get_by_label(re.compile(r"^Details")).fill(details)
-    if remarks is not None:
-        page.get_by_label(re.compile(r"^Remarks")).fill(remarks)
-    add_row.set_active(active)
-    if polygon_points:
-        add_row.draw_coverage_polygon(polygon_points)
-    add_row.submit()
-    add_row.verify_modal_closed()
-
-    page.reload(wait_until="domcontentloaded")
-    explorer.verify_page_loaded()
-    explorer.open_coverage_panel()
-    explorer.verify_coverage_panel_open()
-    expect(tree.region_rows(region_name).first).to_be_visible(timeout=15000)
-    region_id = tree.get_region_id(region_name)
-    tree.expand_region(region_name)
-    tree.expand_network(region_id, network_name)
-    expect(tree.row_rows(network_id, row_name).first).to_be_visible(timeout=15000)
+    """Make sure region + network exist (network uses the large parent polygon)."""
+    ensure_region(page, tree, region_name, wait_for_idle=True)
+    _flow_ensure_network(
+        page,
+        tree,
+        explorer,
+        region_name,
+        network_name,
+        active=active,
+        polygon_points=td.NETWORK_POLYGON_POINTS,
+        expand_region=True,
+        wait_for_network=True,
+    )
 
 
 def _ensure_row(
     page: Page,
-    tree: NetworkDetailsModal,
+    tree: CoveragePanel,
     explorer: NetworkExplorerPage,
     region_name: str,
     network_name: str,
     row_name: str,
-    *,
-    active: bool = True,
-    polygon_points: list[tuple[float, float]] | None = None,
-    typed_name: str | None = None,
-    details: str | None = None,
-    remarks: str | None = None,
+    **row_kwargs,
 ) -> None:
-    """Create the row under the network ONLY if it is not already present."""
-    _ensure_network(page, tree, explorer, region_name, network_name)
-    region_id = tree.get_region_id(region_name)
-    tree.expand_region(region_name)  # expand BEFORE reading the network ID
-    network_id = tree.get_network_id(region_id, network_name)
-    tree.expand_network(region_id, network_name)
-    if tree.row_rows(network_id, row_name).count() == 0:
-        _create_row(
-            page,
-            tree,
-            explorer,
-            region_name,
-            network_name,
-            row_name,
-            active=active,
-            polygon_points=polygon_points,
-            typed_name=typed_name,
-            details=details,
-            remarks=remarks,
-        )
+    """
+    Create the row under the network ONLY if it is not already present
+    (region + network are ensured first). `row_kwargs`: see flows.create_row.
+    """
+    ensure_row(
+        page,
+        tree,
+        explorer,
+        region_name,
+        network_name,
+        row_name,
+        network_polygon_points=td.NETWORK_POLYGON_POINTS,
+        wait_for_idle=True,
+        **row_kwargs,
+    )
 
 
-def _ensure_primary(page: Page, tree: NetworkDetailsModal, explorer: NetworkExplorerPage):
+def _ensure_primary(page: Page, tree: CoveragePanel, explorer: NetworkExplorerPage):
     """Region + network + primary row (no polygon) from the sheet."""
     _ensure_row(
         page,
@@ -239,7 +129,8 @@ def _prepare(
     row_details: str | None = None,
     row_remarks: str | None = None,
 ) -> Ctx:
-    explorer, tree = _login_and_open_coverage(page, credentials)
+    explorer = login_and_open_coverage(page, credentials)
+    tree = CoveragePanel(page)
     details = RowDetailsModal(page)
 
     if ensure_primary:
@@ -1057,7 +948,7 @@ def test_TC_ROWDETAILS_039_active_row_under_inactive_network(page, credentials):
 
     # 1. Network Details -> Edit -> uncheck Active -> save -> wait until the form closes
     ctx.tree.open_for_network(ctx.region, td.NETWORK_INACTIVE_PARENT)
-    ctx.tree.click_edit()
+    NetworkDetailsModal(page).click_edit()  # Edit button of the Network Details modal
     page.get_by_role("checkbox", name="Active", exact=True).uncheck()
     page.locator('button[type="submit"]').last.click()
     expect(

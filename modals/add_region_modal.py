@@ -1,14 +1,15 @@
 import re
 
 from playwright.sync_api import Page, Locator, expect
+
+from modals.base_modal import FormModal
 from test_data import add_region_test_data as td
 
 
-class AddRegionModal:
+class AddRegionModal(FormModal):
 
     def __init__(self, page: Page):
-        self.page = page
-        self._page = page
+        super().__init__(page)
 
         # -----------------------------------------------------------
         # Trigger - lives on the Coverage panel, opens this modal.
@@ -20,6 +21,7 @@ class AddRegionModal:
         # -----------------------------------------------------------
         self.modal_heading = page.get_by_role("heading", name=td.MODAL_TITLE)
         self.close_button = page.get_by_title("Close")
+        self.close_x = self.close_button
 
         # -----------------------------------------------------------
         # Region Name field - CONFIRMED
@@ -92,47 +94,35 @@ class AddRegionModal:
         self.add_region_trigger_button.click()
         expect(self.modal_heading).to_be_visible()
 
-    def close_via_x(self):
-        expect(self.close_button).to_be_visible()
-        self.close_button.click()
-
-    def cancel(self):
-        expect(self.cancel_button).to_be_visible()
-        self.cancel_button.click()
-
     def fill_region_name(self, name: str):
-        expect(self.region_name_input).to_be_visible()
-        self.region_name_input.fill(name)
+        self._fill_when_visible(self.region_name_input, name)
 
     def clear_region_name(self):
         self.region_name_input.fill("")
 
     def draw_coverage_polygon(self, points: list[tuple[float, float]] | None = None):
         """Click the given relative positions on the modal map to draw a polygon."""
-        points = points or td.POLYGON_POINTS
-        expect(self.map_container).to_be_visible()
-
-        box = self.map_container.bounding_box()
-        for rel_x, rel_y in points:
-            self.page.mouse.click(
-                box["x"] + box["width"] * rel_x,
-                box["y"] + box["height"] * rel_y,
-            )
-            self.page.wait_for_timeout(150)
+        self._draw_polygon(
+            self.map_container,
+            points or td.POLYGON_POINTS,
+            settle_before=0,
+            step_wait=150,
+            settle_after=0,
+        )
 
     def submit(self):
-        expect(self.submit_button).to_be_visible()
-        self.submit_button.click()
+        self._click_when_visible(self.submit_button)
+
+    def create_region(self, name: str):
+        """Open Add Region, enter `name` (no polygon), submit and wait for the modal to close."""
+        self.open()
+        self.fill_region_name(name)
+        self.submit()
+        self.verify_modal_closed()
 
     # =================================================================
     # Assertions
     # =================================================================
-    def verify_modal_open(self):
-        expect(self.modal_heading).to_be_visible()
-
-    def verify_modal_closed(self):
-        expect(self.modal_heading).to_be_hidden()
-
     def verify_hierarchy_panel_open(self):
         expect(self.hierarchy_heading).to_be_visible()
 
@@ -144,9 +134,3 @@ class AddRegionModal:
 
     def verify_region_name_value(self, expected: str):
         expect(self.region_name_input).to_have_value(expected)
-
-    def verify_submit_disabled(self):
-        expect(self.submit_button).to_be_disabled()
-
-    def verify_submit_enabled(self):
-        expect(self.submit_button).to_be_enabled()

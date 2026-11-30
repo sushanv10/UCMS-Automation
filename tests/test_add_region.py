@@ -13,8 +13,8 @@ from dataclasses import dataclass
 import pytest
 from playwright.sync_api import Page, expect
 
+from flows.auth_flow import login_and_open_coverage
 from modals.add_region_modal import AddRegionModal
-from pages.login_page import LoginPage
 from pages.network_explorer_page import NetworkExplorerPage
 from test_data import add_region_test_data as td
 from utils.helpers import unique
@@ -45,19 +45,8 @@ def _prepare(
     By default, also open the Add Region modal. Set open_add_region=False
     for tests that need the Coverage panel without opening the modal first.
     """
-    login_page = LoginPage(page)
-    explorer = NetworkExplorerPage(page)
+    explorer = login_and_open_coverage(page, credentials)
     add = AddRegionModal(page)
-    username, password = credentials
-
-    login_page.navigate()
-    login_page.verify_login_page_visible()
-    login_page.login(username, password)
-    login_page.verify_login_successful()
-
-    explorer.verify_page_loaded()
-    explorer.open_coverage_panel()
-    explorer.verify_coverage_panel_open()
     add.verify_region_tree_loaded()
 
     if open_add_region:

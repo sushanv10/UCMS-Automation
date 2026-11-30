@@ -4,9 +4,10 @@ import pytest
 from playwright.sync_api import Page, expect
 
 from config.config import Config
+from flows.auth_flow import login_and_open_coverage
+from flows.coverage_flow import wait_for_region_tree
 from modals.add_region_modal import AddRegionModal
 from modals.region_detail_modal import RegionDetailsModal
-from pages.login_page import LoginPage
 from pages.network_explorer_page import NetworkExplorerPage
 from test_data import region_detail_test_data as td
 from utils.helpers import unique
@@ -29,26 +30,8 @@ def _login_and_open_coverage(
     credentials: tuple[str, str],
 ) -> tuple[NetworkExplorerPage, RegionDetailsModal]:
     """Log in and open the Coverage panel. Does NOT open any region."""
-    login_page = LoginPage(page)
-    explorer = NetworkExplorerPage(page)
-    modal = RegionDetailsModal(page)
-
-    username, password = credentials
-
-    login_page.navigate()
-    login_page.verify_login_page_visible()
-    login_page.login(username, password)
-    login_page.verify_login_successful()
-
-    explorer.verify_page_loaded()
-    explorer.open_coverage_panel()
-    explorer.verify_coverage_panel_open()
-
-    return explorer, modal
-
-
-def _wait_for_tree(modal: RegionDetailsModal) -> None:
-    expect(modal.any_region_row().first).to_be_visible(timeout=15000)
+    explorer = login_and_open_coverage(page, credentials)
+    return explorer, RegionDetailsModal(page)
 
 
 def _create_region(
@@ -62,13 +45,9 @@ def _create_region(
     `displayed_name` is the name the tree shows when it differs from what was
     typed (e.g. trimmed whitespace).
     """
-    _wait_for_tree(modal)
+    wait_for_region_tree(page)
 
-    add_region = AddRegionModal(page)
-    add_region.open()
-    add_region.fill_region_name(entered_name)
-    add_region.submit()
-    add_region.verify_modal_closed()
+    AddRegionModal(page).create_region(entered_name)
 
     expect(
         modal.region_tree_rows(displayed_name or entered_name).first
@@ -77,7 +56,7 @@ def _create_region(
 
 def _ensure_region(page: Page, modal: RegionDetailsModal, region_name: str) -> None:
     """Create the region through Add Region ONLY if it is not in the tree yet."""
-    _wait_for_tree(modal)
+    wait_for_region_tree(page)
 
     if modal.region_tree_rows(region_name).count() == 0:
         _create_region(page, modal, region_name)
@@ -85,14 +64,10 @@ def _ensure_region(page: Page, modal: RegionDetailsModal, region_name: str) -> N
 
 def _ensure_long_name_region(page: Page, modal: RegionDetailsModal) -> None:
     """The 255-char name is shown truncated, so existence is checked by prefix."""
-    _wait_for_tree(modal)
+    wait_for_region_tree(page)
 
     if modal.region_tree_rows_by_prefix(td.LONG_NAME_TREE_PREFIX).count() == 0:
-        add_region = AddRegionModal(page)
-        add_region.open()
-        add_region.fill_region_name(td.LONG_NAME_REGION_NAME)
-        add_region.submit()
-        add_region.verify_modal_closed()
+        AddRegionModal(page).create_region(td.LONG_NAME_REGION_NAME)
         expect(
             modal.region_tree_rows_by_prefix(td.LONG_NAME_TREE_PREFIX).first
         ).to_be_visible(timeout=15000)

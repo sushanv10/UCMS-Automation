@@ -7,6 +7,7 @@ import re
 
 from playwright.sync_api import Locator, Page, expect
 
+from modals.base_modal import DetailsModal
 from test_data import row_details_test_data as td
 
 # JS run in the browser: returns the rectangle the text actually occupies.
@@ -83,12 +84,14 @@ el => {
 """
 
 
-class RowDetailsModal:
+class RowDetailsModal(DetailsModal):
     """Page Object for Row Details (read-only view)."""
 
+    OPEN_TIMEOUT = 15000
+    CLOSE_TIMEOUT = 10000
+
     def __init__(self, page: Page):
-        self.page = page
-        self._page = page
+        super().__init__(page)
 
         self.opened_region_id: str | None = None
         self.opened_network_id: str | None = None
@@ -100,6 +103,7 @@ class RowDetailsModal:
         self.modal_heading = page.get_by_role("heading", name=td.MODAL_TITLE)
         # X icon in the modal header (title="Close") – prefer last to avoid panel icon
         self.close_icon = page.get_by_title("Close").last
+        self.close_x = self.close_icon
         # Footer "Close" text button – use exact text, last match is the modal footer
         self.close_button = page.get_by_text(td.CLOSE_BUTTON, exact=True).last
         self.edit_button = page.get_by_role("button", name=td.EDIT_BUTTON, exact=True)
@@ -178,20 +182,20 @@ class RowDetailsModal:
         )
 
     def id_value(self, row_id: str) -> Locator:
-        return self._page.get_by_text(row_id, exact=True)
+        return self._text(row_id)
 
     def label_value(self, row_name: str) -> Locator:
-        return self._page.get_by_text(row_name, exact=True)
+        return self._text(row_name)
 
     def label_value_in_modal(self, row_name: str) -> Locator:
         """Same as label_value but limited to the Row Details dialog (ignores the tree)."""
         return self.modal_container.get_by_text(row_name, exact=True)
 
     def network_value(self, network_id: str) -> Locator:
-        return self._page.get_by_text(network_id, exact=True)
+        return self._text(network_id)
 
     def status_badge(self, status: str) -> Locator:
-        return self._page.get_by_text(status, exact=True)
+        return self._text(status)
 
     def active_coverage_entry(
         self,
@@ -230,26 +234,8 @@ class RowDetailsModal:
         )
 
     # =================================================================
-    # Open / close
+    # Edit hand-off
     # =================================================================
-    def verify_modal_open(self):
-        expect(self.modal_heading).to_be_visible(timeout=15000)
-
-    def verify_modal_closed(self):
-        expect(self.modal_heading).to_be_hidden(timeout=10000)
-
-    def close_via_x(self):
-        expect(self.close_icon).to_be_visible()
-        self.close_icon.click()
-
-    def close_via_button(self):
-        expect(self.close_button).to_be_visible()
-        self.close_button.click()
-
-    def click_edit(self):
-        expect(self.edit_button).to_be_visible()
-        self.edit_button.click()
-
     def verify_edit_modal_open(self):
         expect(self.edit_modal_heading).to_be_visible(timeout=10000)
 
@@ -451,8 +437,5 @@ class RowDetailsModal:
     # =================================================================
     def click_map_fraction(self, fx: float, fy: float):
         """Click at (fx, fy) of the map width / height (fractions 0..1)."""
-        box = self.map_container.bounding_box()
-        assert box, "Map has no bounding box"
-        self.page.mouse.click(
-            box["x"] + box["width"] * fx, box["y"] + box["height"] * fy
-        )
+        box = self._map_box(self.map_container, "Map has no bounding box")
+        self._click_in_box(box, fx, fy)

@@ -2,10 +2,11 @@ import re
 
 from playwright.sync_api import Page, expect
 
+from modals.base_modal import ActiveToggleMixin, FormModal
 from test_data import edit_network_test_data as td
 
 
-class EditNetworkModal:
+class EditNetworkModal(ActiveToggleMixin, FormModal):
     """
     Page Object for the Catalog - Edit Network modal.
 
@@ -13,14 +14,18 @@ class EditNetworkModal:
     (see NetworkDetailsModal.click_edit).
     """
 
+    OPEN_TIMEOUT = 15000
+    CLOSE_TIMEOUT = 10000
+
     def __init__(self, page: Page):
-        self.page = page
+        super().__init__(page)
 
         # -----------------------------------------------------------
         # Modal chrome
         # -----------------------------------------------------------
         self.modal_heading = page.get_by_role("heading", name=td.MODAL_TITLE)
         self.close_button = page.get_by_title("Close").last
+        self.close_x = self.close_button
 
         # -----------------------------------------------------------
         # Form fields (labels / inputs)
@@ -63,6 +68,7 @@ class EditNetworkModal:
         self.update_button = page.get_by_role(
             "button", name=re.compile(r"^(Update Network|Please wait)", re.IGNORECASE)
         )
+        self.submit_button = self.update_button
         self.cancel_button = page.get_by_role("button", name=td.CANCEL_BUTTON_LABEL)
 
         # -----------------------------------------------------------
@@ -85,35 +91,22 @@ class EditNetworkModal:
         self.server_unreachable_error_toast = page.get_by_text(
             td.SERVER_UNREACHABLE_MESSAGE, exact=True
         )
+        self.no_network_connection_error_toast = page.get_by_text(
+            td.NO_NETWORK_CONNECTION, exact=True
+        )
         self.error_toast = page.get_by_role("alert")
         # "an error showed up" - exact toast or any alert
         self.error_notification = self.server_unreachable_error_toast.or_(
-            self.error_toast
+            self.no_network_connection_error_toast
         ).first
-
-    # =================================================================
-    # Open / close
-    # =================================================================
-    def verify_modal_open(self):
-        expect(self.modal_heading).to_be_visible(timeout=15000)
-
-    def verify_modal_closed(self):
-        expect(self.modal_heading).to_be_hidden(timeout=10000)
-
-    def close_via_x(self):
-        expect(self.close_button).to_be_visible()
-        self.close_button.click()
-
-    def cancel(self):
-        expect(self.cancel_button).to_be_visible()
-        self.cancel_button.click()
+        self.permission_error = page.get_by_text(td.NO_PERMISSIONS_MESSAGE, exact=True)
+        
 
     # =================================================================
     # Form actions
     # =================================================================
     def fill_network_name(self, name: str):
-        expect(self.network_name_input).to_be_visible()
-        self.network_name_input.fill(name)
+        self._fill_when_visible(self.network_name_input, name)
 
     def clear_network_name(self):
         self.network_name_input.fill("")
@@ -129,54 +122,32 @@ class EditNetworkModal:
         self.network_name_input.press("Enter")
 
     def fill_details(self, text: str):
-        expect(self.details_input).to_be_visible()
-        self.details_input.fill(text)
-
-    def set_active(self, checked: bool):
-        expect(self.active_checkbox).to_be_visible()
-        if checked:
-            self.active_checkbox.check()
-        else:
-            self.active_checkbox.uncheck()
+        self._fill_when_visible(self.details_input, text)
 
     def update(self):
-        expect(self.update_button).to_be_visible()
-        self.update_button.click()
+        self._click_when_visible(self.update_button)
 
     def add_polygon_vertex(self, point: tuple[float, float] = td.NEW_VERTEX_POINT):
         """Click the map to add one vertex (relative position in the map)."""
-        box = self.map_container.bounding_box()
-        assert box, "Coverage map is not visible"
-        self.page.mouse.click(
-            box["x"] + box["width"] * point[0],
-            box["y"] + box["height"] * point[1],
-        )
+        self._click_in_box(self._map_box(self.map_container), point[0], point[1])
 
     def focus_order(self, max_steps: int = 15) -> list[str]:
         """
         Start in Network Name, press Tab repeatedly and return the labels of
         the known controls in the order they received focus.
         """
-        known = {
-            "name": self.network_name_input,
-            "details": self.details_input,
-            "active": self.active_checkbox,
-            "zoom_in": self.zoom_in_button,
-            "zoom_out": self.zoom_out_button,
-            "cancel": self.cancel_button,
-            "update": self.update_button,
-        }
-        self.network_name_input.focus()
-        order = ["name"]
-        for _ in range(max_steps):
-            self.page.keyboard.press("Tab")
-            for label, locator in known.items():
-                if locator.count() and locator.first.evaluate(
-                    "el => el === document.activeElement"
-                ):
-                    order.append(label)
-                    break
-        return order
+        return self._tab_focus_order(
+            {
+                "name": self.network_name_input,
+                "details": self.details_input,
+                "active": self.active_checkbox,
+                "zoom_in": self.zoom_in_button,
+                "zoom_out": self.zoom_out_button,
+                "cancel": self.cancel_button,
+                "update": self.update_button,
+            },
+            max_steps,
+        )
 
     # =================================================================
     # Assertions
@@ -195,26 +166,28 @@ class EditNetworkModal:
         ).to_be_visible()
 
     def verify_update_enabled(self):
-        expect(self.update_button).to_be_enabled()
+        self.verify_submit_enabled()
 
     def verify_update_disabled(self):
-        expect(self.update_button).to_be_disabled()
+        self.verify_submit_disabled()
 
     def verify_elements_visible(self):
         """Every element listed in TC_003."""
-        expect(self.modal_heading).to_be_visible()
-        expect(self.close_button).to_be_visible()
-        expect(self.network_name_label).to_be_visible()
-        expect(self.network_name_input).to_be_visible()
-        expect(self.details_label).to_be_visible()
-        expect(self.details_input).to_be_visible()
-        expect(self.coverage_label).to_be_visible()
-        expect(self.map_container).to_be_visible()
-        expect(self.zoom_in_button).to_be_visible()
-        expect(self.zoom_out_button).to_be_visible()
-        expect(self.expand_map_button).to_be_visible()
-        expect(self.clear_button).to_be_visible()
-        expect(self.vertex_caption).to_be_visible()
-        expect(self.active_checkbox).to_be_visible()
-        expect(self.cancel_button).to_be_visible()
-        expect(self.update_button).to_be_visible()
+        self._expect_all_visible(
+            self.modal_heading,
+            self.close_button,
+            self.network_name_label,
+            self.network_name_input,
+            self.details_label,
+            self.details_input,
+            self.coverage_label,
+            self.map_container,
+            self.zoom_in_button,
+            self.zoom_out_button,
+            self.expand_map_button,
+            self.clear_button,
+            self.vertex_caption,
+            self.active_checkbox,
+            self.cancel_button,
+            self.update_button,
+        )

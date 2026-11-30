@@ -1,9 +1,11 @@
 import pytest
 from playwright.sync_api import Page, expect
 from config.config import Config
+from flows.auth_flow import login
 from pages.login_page import LoginPage
 from pages.nav_bar import NavBar
 from test_data.nav_bar_test_data import URL_ACCESS_DENIED
+from utils.session import clear_session
 
 
 # ---------------------------------------------------------------------------
@@ -11,16 +13,8 @@ from test_data.nav_bar_test_data import URL_ACCESS_DENIED
 # ---------------------------------------------------------------------------
 def _login(page: Page, credentials: tuple[str, str]) -> tuple[LoginPage, NavBar]:
     """Log in and return ready-to-use LoginPage / NavBar page objects."""
-    login_page = LoginPage(page)
-    nav_bar = NavBar(page)
-    username, password = credentials
-
-    login_page.navigate()
-    login_page.verify_login_page_visible()
-    login_page.login(username, password)
-    login_page.verify_login_successful()
-
-    return login_page, nav_bar
+    login_page = login(page, credentials)
+    return login_page, NavBar(page)
 
 
 # ---------------------------------------------------------------------------
@@ -1040,8 +1034,7 @@ def test_TC_NAVBAR_058_nav_actions_handled_correctly_after_session_expiry(
     # TODO: if the app uses a specific auth cookie/token name, clearing only
     # that one (rather than everything) may be a more faithful simulation of
     # server-side expiry than clearing all client storage.
-    context.clear_cookies()
-    page.evaluate("() => { window.localStorage.clear(); window.sessionStorage.clear(); }")
+    clear_session(page)
 
     nav_bar.click_nav_link("Dashboard")
 

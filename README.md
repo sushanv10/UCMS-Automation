@@ -7,24 +7,29 @@ https://ucms.dev.geniussystems.com.np/login
 ## Project Structure
 
 ```
-ucms_login_automation/
-├── config/
-│   └── config.py          # Central configuration (reads .env)
-├── pages/
-│   ├── login_page.py      # Login page object
-│   └── dashboard_page.py  # Dashboard + logout helpers
-├── tests/
-│   ├── conftest.py        # Fixtures & failure screenshot hook
-│   └── test_login.py      # All TC_LOGIN_* and TC_DASHBOARD_* tests
-├── utils/
-│   └── helpers.py         # Screenshot, clear session, etc.
-├── reports/               # Generated HTML reports (auto-created)
-├── screenshots/           # Failure screenshots (auto-created)
-├── .env.example           # Template for credentials
+ucms_automation/
+├── config/                # Environment configuration
+├── modals/                # Modal page objects and actions
+├── pages/                 # Page objects and navigation
+├── test_data/             # Scenario data grouped by feature
+├── tests/                 # Automation tests grouped by feature
+├── utils/                 # Shared Playwright helpers and catalog workflows
+├── conftest.py            # Shared pytest fixtures and reporting
 ├── pytest.ini             # Pytest configuration
-├── requirements.txt
-└── README.md
+└── requirements.txt
 ```
+
+### Architecture boundaries
+
+- `pages/` and `modals/` own UCMS locators and user-facing page actions.
+- `test_data/` owns scenario names and form-specific test values.
+- `utils/playwright_helpers.py` provides shared browser interactions, including
+  login setup and map clicks.
+- `utils/catalog_workflows.py` provides shared catalog setup flows for regions,
+  networks, rows, and Coverage reloads. Test suites supply their scenario data
+  and choose whether a workflow refreshes or verifies the tree.
+- `conftest.py` owns framework-wide pytest fixtures, browser configuration,
+  and failure reporting.
 
 ---
 

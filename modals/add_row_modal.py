@@ -8,10 +8,11 @@ import re
 
 from playwright.sync_api import Page, expect
 
+from modals.base_modal import ActiveToggleMixin, FormModal
 from test_data import add_row_test_data as td
 
 
-class AddRowModal:
+class AddRowModal(ActiveToggleMixin, FormModal):
     """
     Page Object for the Catalog - Add Row modal.
 
@@ -19,14 +20,18 @@ class AddRowModal:
     Network Explorer.
     """
 
+    OPEN_TIMEOUT = 15000
+    CLOSE_TIMEOUT = 10000
+
     def __init__(self, page: Page):
-        self.page = page
+        super().__init__(page)
 
         # -----------------------------------------------------------
         # Modal chrome
         # -----------------------------------------------------------
         self.modal_heading = page.get_by_role("heading", name=td.MODAL_TITLE)
         self.close_button = page.get_by_title("Close", exact=True)
+        self.close_x = self.close_button
 
         # Network context banner (read-only)
         self.network_banner = page.get_by_text(
@@ -105,55 +110,41 @@ class AddRowModal:
         ).first
 
     # =================================================================
-    # Open / close
-    # =================================================================
-    def verify_modal_open(self):
-        expect(self.modal_heading).to_be_visible(timeout=15000)
-
-    def verify_modal_closed(self):
-        expect(self.modal_heading).to_be_hidden(timeout=10000)
-
-    def close_via_x(self):
-        expect(self.close_button).to_be_visible()
-        self.close_button.click()
-
-    def cancel(self):
-        expect(self.cancel_button).to_be_visible()
-        self.cancel_button.click()
-
-    def click_outside_to_dismiss(self):
-        """Click the dimmed backdrop outside the modal to dismiss it."""
-        self.page.mouse.click(10, 10)
-
-    # =================================================================
     # Form actions
     # =================================================================
     def fill_row_name(self, name: str):
-        expect(self.row_name_input).to_be_visible()
-        self.row_name_input.fill(name)
+        self._fill_when_visible(self.row_name_input, name)
 
     def clear_row_name(self):
         expect(self.row_name_input).to_be_visible()
         self.row_name_input.fill("")
 
     def fill_details(self, text: str):
-        expect(self.details_input).to_be_visible()
-        self.details_input.fill(text)
+        self._fill_when_visible(self.details_input, text)
 
     def fill_remarks(self, text: str):
-        expect(self.remarks_input).to_be_visible()
-        self.remarks_input.fill(text)
-
-    def set_active(self, checked: bool = True):
-        expect(self.active_checkbox).to_be_visible()
-        if checked:
-            self.active_checkbox.check()
-        else:
-            self.active_checkbox.uncheck()
+        self._fill_when_visible(self.remarks_input, text)
 
     def submit(self):
-        expect(self.submit_button).to_be_visible()
-        self.submit_button.click()
+        self._click_when_visible(self.submit_button)
+
+    def fill_minimal_and_submit(
+        self,
+        name: str,
+        details: str = "",
+        remarks: str = "",
+        active: bool = True,
+        points: list[tuple[float, float]] | None = None,
+    ):
+        """Fill name (and optional fields), draw the polygon, then submit."""
+        self.fill_row_name(name)
+        if details:
+            self.fill_details(details)
+        if remarks:
+            self.fill_remarks(remarks)
+        self.set_active(active)
+        self.draw_coverage_polygon(points)
+        self.submit()
 
     def press_enter_on_name(self):
         self.row_name_input.press("Enter")
@@ -166,20 +157,7 @@ class AddRowModal:
         Tests that need a valid polygon may call this; pure coverage / UI
         cases leave the map empty.
         """
-        points = points or td.POLYGON_POINTS
-        expect(self.map_container).to_be_visible()
-        self.page.wait_for_timeout(300)
-
-        box = self.map_container.bounding_box()
-        assert box, "Coverage map is not visible"
-        for rel_x, rel_y in points:
-            self.page.mouse.click(
-                box["x"] + box["width"] * rel_x,
-                box["y"] + box["height"] * rel_y,
-            )
-            self.page.wait_for_timeout(250)
-        # Allow Leaflet to finish the polygon after the last vertex.
-        self.page.wait_for_timeout(400)
+        self._draw_polygon(self.map_container, points or td.POLYGON_POINTS)
 
     # =================================================================
     # Assertions
@@ -208,37 +186,29 @@ class AddRowModal:
     def verify_remarks_value(self, expected: str):
         expect(self.remarks_input).to_have_value(expected)
 
-    def verify_submit_disabled(self):
-        expect(self.submit_button).to_be_disabled()
-
-    def verify_submit_enabled(self):
-        expect(self.submit_button).to_be_enabled()
-
     def verify_form_elements_visible(self):
         """Every element listed in TC_001 / TC_002."""
-        expect(self.modal_heading).to_be_visible()
-        expect(self.close_button).to_be_visible()
-        expect(self.network_banner).to_be_visible()
-        expect(self.row_name_label).to_be_visible()
-        expect(self.row_name_input).to_be_visible()
-        expect(self.details_label).to_be_visible()
-        expect(self.details_input).to_be_visible()
-        expect(self.remarks_label).to_be_visible()
-        expect(self.remarks_input).to_be_visible()
-        expect(self.coverage_area_label).to_be_visible()
-        expect(self.map_container).to_be_visible()
-        expect(self.active_checkbox).to_be_visible()
-        expect(self.cancel_button).to_be_visible()
-        expect(self.submit_button).to_be_visible()
+        self._expect_all_visible(
+            self.modal_heading,
+            self.close_button,
+            self.network_banner,
+            self.row_name_label,
+            self.row_name_input,
+            self.details_label,
+            self.details_input,
+            self.remarks_label,
+            self.remarks_input,
+            self.coverage_area_label,
+            self.map_container,
+            self.active_checkbox,
+            self.cancel_button,
+            self.submit_button,
+        )
 
     def verify_row_name_has_focus(self):
-        try:
-            expect(self.row_name_input).to_be_focused(timeout=3000)
-        except AssertionError:
-            is_active = self.row_name_input.evaluate(
-                "el => el === document.activeElement"
-            )
-            assert is_active, "Row Name field does not have focus"
+        self._expect_focus_with_fallback(
+            self.row_name_input, "Row Name field does not have focus"
+        )
 
     def verify_placeholder_visible(self):
         expect(self.row_name_input).to_have_attribute(

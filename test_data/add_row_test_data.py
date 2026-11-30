@@ -7,18 +7,30 @@ the hierarchy row text.
 """
 import re
 
+from test_data.common_test_data import (  
+    ACTIVE_CHECKBOX_LABEL as ACTIVE_CHECKBOX_LABEL,
+    CANCEL_BUTTON_LABEL as CANCEL_BUTTON_LABEL,
+    COVERAGE_AREA_LABEL as COVERAGE_AREA_LABEL,
+    DETAILS_LABEL as DETAILS_LABEL,
+    DETAILS_TOO_LONG_FRAGMENT as DETAILS_TOO_LONG_FRAGMENT,
+    IMG_ONERROR_PAYLOAD as IMG_ONERROR_PAYLOAD,
+    LABEL_TOO_LONG_MESSAGE as LABEL_TOO_LONG_MESSAGE,
+    LARGE_SQUARE_POLYGON_POINTS as LARGE_SQUARE_POLYGON_POINTS,
+    SCRIPT_TAG_PAYLOAD as SCRIPT_TAG_PAYLOAD,
+    SERVER_UNREACHABLE_MESSAGE as SERVER_UNREACHABLE_MESSAGE,
+    SMALL_TRIANGLE_POLYGON_POINTS as SMALL_TRIANGLE_POLYGON_POINTS,
+    SQL_QUOTE_PAYLOAD as SQL_QUOTE_PAYLOAD,
+    UNAUTHENTICATED_MESSAGE as UNAUTHENTICATED_MESSAGE,
+)
+
 # ---------------------------------------------------------------------------
 # Locators / labels
 # ---------------------------------------------------------------------------
 MODAL_TITLE = "Catalog - Add Row"
 ROW_NAME_PLACEHOLDER = "e.g., Row A1"
 ROW_NAME_LABEL = "Row Name"
-DETAILS_LABEL = "Details"
 REMARKS_LABEL = "Remarks"
-COVERAGE_AREA_LABEL = "Coverage area"
-ACTIVE_CHECKBOX_LABEL = "Active"
 SUBMIT_BUTTON_LABEL = "Add Row"
-CANCEL_BUTTON_LABEL = "Cancel"
 NETWORK_BANNER_PREFIX = "Creating row under network: "
 
 # ---------------------------------------------------------------------------
@@ -35,10 +47,10 @@ NETWORK_ZERO_ROW_NAME = "Zero Row Test"
 # Coverage polygon used by most creation cases (see "Polygon" in Test Data):
 # 3 vertices at approx. 40%/40%, 60%/40% and 50%/60% (x/y) of the map box.
 # ---------------------------------------------------------------------------
-POLYGON_POINTS = [(0.40, 0.40), (0.60, 0.40), (0.50, 0.60)]
+POLYGON_POINTS = SMALL_TRIANGLE_POLYGON_POINTS
 
 # Parent network polygon (covers most of the map so row polygons fit inside)
-NETWORK_POLYGON_POINTS = [(0.10, 0.10), (0.90, 0.10), (0.90, 0.90), (0.10, 0.90)]
+NETWORK_POLYGON_POINTS = LARGE_SQUARE_POLYGON_POINTS
 
 # Outside-boundary points (for TC_031)
 OUTSIDE_POLYGON_POINTS = [(0.93, 0.35), (0.97, 0.55), (0.92, 0.70)]
@@ -50,13 +62,9 @@ SELF_INTERSECT_POINTS = [(0.40, 0.40), (0.60, 0.60), (0.60, 0.40), (0.40, 0.60)]
 # Validation / feedback messages
 # ---------------------------------------------------------------------------
 ROW_NAME_REQUIRED = "Row Name is required"
-ROW_NAME_TOO_LONG = "The label field must not be greater than 255 characters."
-DETAILS_TOO_LONG = "must not be greater than"
+ROW_NAME_TOO_LONG = LABEL_TOO_LONG_MESSAGE
+DETAILS_TOO_LONG = DETAILS_TOO_LONG_FRAGMENT
 PARENT_NETWORK_INVALID_MESSAGE = "The selected network is invalid."
-UNAUTHENTICATED_MESSAGE = "Unauthenticated."
-SERVER_UNREACHABLE_MESSAGE = (
-    "Unable to reach the server. Check your connection and try again."
-)
 # Restricted user without row.create (TC_061)
 PERMISSION_ERROR_MESSAGE = "Missing required permission [row.create]."
 PERMISSION_ERROR_PATTERN = re.compile(
@@ -118,11 +126,11 @@ NAME_SQL_ROW = "' OR '1'='1"                                     # 059
 NAME_SQL_REMARKS = "SQL Remarks Test"                            # 060
 NAME_UNAUTHORIZED = "Unauthorized Row Test"                      # 061
 
+
 # XSS / injection payloads
-SCRIPT_PAYLOAD = "<script>alert(1)</script>"                     # 013
-IMG_ONERROR_PAYLOAD = "<img src=x onerror=alert(1)>"             # 020
+SCRIPT_PAYLOAD = SCRIPT_TAG_PAYLOAD  # 013
 SCRIPT_XSS_PAYLOAD = "<script>alert('XSS')</script>"             # 023
-SQL_PAYLOAD = "' OR '1'='1"                                      # 059 / 060
+SQL_PAYLOAD = SQL_QUOTE_PAYLOAD  # 059 / 060
 
 # Details / remarks content
 DETAILS_VALID = "This is test row details"                       # 017

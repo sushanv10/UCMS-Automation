@@ -1,3 +1,9 @@
+from test_data.common_test_data import (  # explicit re-export (td.<NAME>)
+    NO_POLYGON_MESSAGE as NO_POLYGON_MESSAGE,
+    SCRIPT_TAG_PAYLOAD as SCRIPT_TAG_PAYLOAD,
+    SQL_QUOTE_PAYLOAD as SQL_QUOTE_PAYLOAD,
+)
+
 # ---------------------------------------------------------------------------
 # Region Details module test data
 #
@@ -51,8 +57,8 @@ SHORT_NAME_REGION_NAME = "R"
 DUPLICATE_LABEL_REGION_BASE = "Region_Detail_Duplicate_Test"
 
 # TC_013 / TC_029: injection payloads.
-SCRIPT_INJECTION_REGION_BASE = "<script>alert(1)</script>"
-SQL_INJECTION_REGION_BASE = "' OR '1'='1"
+SCRIPT_INJECTION_REGION_BASE = SCRIPT_TAG_PAYLOAD
+SQL_INJECTION_REGION_BASE = SQL_QUOTE_PAYLOAD
 
 # TC_014: whitespace trimming (entered with 1 leading + 1 trailing space).
 TRIMMED_REGION_BASE = "Trimmed Test Region"
@@ -68,4 +74,4 @@ DESKTOP_VIEWPORT = {"width": 1920, "height": 1080}
 SMALL_DESKTOP_VIEWPORT = {"width": 800, "height": 600}
 
 # Coverage area section (TC_001 / TC_028)
-NO_POLYGON_TEXT = "No coverage polygon defined."
+NO_POLYGON_TEXT = NO_POLYGON_MESSAGE

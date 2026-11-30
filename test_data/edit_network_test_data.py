@@ -9,6 +9,26 @@ collide inside the single shared region.
 """
 import re
 
+from test_data.common_test_data import (  # explicit re-export (td.<NAME>)
+    BOLD_IMG_ONERROR_PAYLOAD as BOLD_IMG_ONERROR_PAYLOAD,
+    CANCEL_BUTTON_LABEL as CANCEL_BUTTON_LABEL,
+    DUPLICATE_ERROR_PATTERN as DUPLICATE_ERROR_PATTERN,
+    IMG_ONERROR_PAYLOAD as IMG_ONERROR_PAYLOAD,
+    LABEL_TOO_LONG_MESSAGE as LABEL_TOO_LONG_MESSAGE,
+    LOADING_BUTTON_TEXT as LOADING_BUTTON_TEXT,
+    MAX_NAME_LENGTH as MAX_NAME_LENGTH,
+    NETWORK_NAME_PLACEHOLDER as NETWORK_NAME_PLACEHOLDER,
+    NETWORK_NAME_REQUIRED_MESSAGE as NETWORK_NAME_REQUIRED_MESSAGE,
+    RAW_SERVER_ERROR_PATTERN as RAW_SERVER_ERROR_PATTERN,
+    SERVER_UNREACHABLE_MESSAGE as SERVER_UNREACHABLE_MESSAGE,
+    SQUARE_POLYGON_POINTS as SQUARE_POLYGON_POINTS,
+    STATUS_ACTIVE as STATUS_ACTIVE,
+    STATUS_INACTIVE as STATUS_INACTIVE,
+    UNAUTHENTICATED_MESSAGE as UNAUTHENTICATED_MESSAGE,
+    NO_NETWORK_CONNECTION as NO_NETWORK_CONNECTION,
+    NO_PERMISSIONS_MESSAGE as NO_PERMISSIONS_MESSAGE,
+)
+
 # ---------------------------------------------------------------------------
 # Regions (only ONE shared region; created only if it does not exist yet)
 # OTHER_REGION_NAME is needed only by TC_073 (cross-region duplicate rule).
@@ -20,27 +40,14 @@ OTHER_REGION_NAME = "Region-Edit_Network_Other"
 # UI copy
 # ---------------------------------------------------------------------------
 MODAL_TITLE = "Catalog - Edit Network"
-NETWORK_NAME_PLACEHOLDER = "e.g., Lalitpur"
-CANCEL_BUTTON_LABEL = "Cancel"
-LOADING_BUTTON_TEXT = "Please wait"
-STATUS_ACTIVE = "Active"
-STATUS_INACTIVE = "Inactive"
 
 # ---------------------------------------------------------------------------
 # Validation / feedback messages
 # ---------------------------------------------------------------------------
-NETWORK_NAME_REQUIRED = "Network Name is required"
-NETWORK_NAME_TOO_LONG = "The label field must not be greater than 255 characters."
+NETWORK_NAME_REQUIRED = NETWORK_NAME_REQUIRED_MESSAGE
+NETWORK_NAME_TOO_LONG = LABEL_TOO_LONG_MESSAGE
 DETAILS_TOO_LONG_PATTERN = re.compile(r"must not be greater than", re.IGNORECASE)
-DUPLICATE_ERROR_PATTERN = re.compile(
-    r"already exists|already been taken|duplicate", re.IGNORECASE
-)
 SUCCESS_PATTERN = re.compile(r"success", re.IGNORECASE)
-UNAUTHENTICATED_MESSAGE = "Unauthenticated."
-SERVER_UNREACHABLE_MESSAGE = (
-    "Unable to reach the server. Check your connection and try again."
-)
-RAW_SERVER_ERROR_PATTERN = re.compile(r"traceback|stack trace", re.IGNORECASE)
 
 # ---------------------------------------------------------------------------
 # API route used to intercept the update request (non-GET only).
@@ -52,7 +59,7 @@ UPDATE_NETWORK_API_ROUTE_PATTERN = r".*/api/map/networks/[^/]+/?$"
 # Polygon (precondition: "valid polygon (4 vertices)")
 # Relative positions inside the map container.
 # ---------------------------------------------------------------------------
-POLYGON_POINTS = [(0.30, 0.30), (0.70, 0.30), (0.70, 0.70), (0.30, 0.70)]
+POLYGON_POINTS = SQUARE_POLYGON_POINTS
 POLYGON_VERTEX_COUNT = 4
 NEW_VERTEX_POINT = (0.85, 0.80)
 
@@ -133,7 +140,6 @@ REOPEN_DETAILS_NEW = "Reopen after save details"
 MIN_LENGTH_ORIGINAL = "Edit_Network_Min_Length_Test"   # 050
 MIN_LENGTH_NEW = "E"                                    # exact value (kept as in sheet)
 
-MAX_NAME_LENGTH = 255
 MAX_255_ORIGINAL = "Edit_Network_Max_Length_255_Test"  # 051
 MAX_255_FILLER = "A"
 MAX_254_ORIGINAL = "Edit_Network_Max_Length_254_Test"  # 052
@@ -222,10 +228,10 @@ XSS_NAME_ORIGINAL = "Edit_Network_XSS_Name_Test"                # 080
 XSS_NAME_PAYLOAD = "<script>alert('test')</script>"
 
 XSS_DETAILS_ORIGINAL = "Edit_Network_XSS_Details_Test"          # 081
-XSS_DETAILS_PAYLOAD = "<img src=x onerror=alert(1)>"
+XSS_DETAILS_PAYLOAD = IMG_ONERROR_PAYLOAD
 
 HTML_NAME_ORIGINAL = "Edit_Network_HTML_Name_Test"              # 082
-HTML_NAME_PAYLOAD = "<b>Bold</b><img src=x onerror=alert(1)>"
+HTML_NAME_PAYLOAD = BOLD_IMG_ONERROR_PAYLOAD
 
 PERMISSION_ORIGINAL = "Edit_Network_Permission_Test"            # 083
 PERMISSION_NEW = "Edit_Network_Permission_Updated"

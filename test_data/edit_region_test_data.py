@@ -16,15 +16,27 @@ Values are copied 1:1 from the test-case sheet, one block per test case.
 """
 import re
 
+from test_data.common_test_data import (  # explicit re-export (td.<NAME>)
+    BOLD_IMG_ONERROR_PAYLOAD as BOLD_IMG_ONERROR_PAYLOAD,
+    CANCEL_BUTTON_LABEL as CANCEL_BUTTON_LABEL,
+    DUPLICATE_ERROR_PATTERN as DUPLICATE_ERROR_PATTERN,
+    LABEL_TOO_LONG_MESSAGE as LABEL_TOO_LONG_MESSAGE,
+    LOADING_BUTTON_TEXT as LOADING_BUTTON_TEXT,
+    MAX_NAME_LENGTH as MAX_NAME_LENGTH,
+    RAW_SERVER_ERROR_PATTERN as RAW_SERVER_ERROR_PATTERN,
+    REGION_NAME_REQUIRED_MESSAGE as REGION_NAME_REQUIRED_MESSAGE,
+    SCRIPT_TAG_PAYLOAD as SCRIPT_TAG_PAYLOAD,
+    SERVER_UNREACHABLE_MESSAGE as SERVER_UNREACHABLE_MESSAGE,
+    UNAUTHENTICATED_MESSAGE as UNAUTHENTICATED_MESSAGE,
+)
+
 TC_PREFIX = "TC_EDIT_REGION"
 
 # ---------------------------------------------------------------------------
 # UI copy
 # ---------------------------------------------------------------------------
 MODAL_TITLE = "Catalog - Edit Region"
-CANCEL_BUTTON_LABEL = "Cancel"
 SAVE_BUTTON_LABEL = "Save Changes"
-LOADING_BUTTON_TEXT = "Please wait"
 REGION_NAME_PLACEHOLDER = "e.g. Hilly Region"               # TC_011
 MAP_HELPER_TEXT = (                                           # TC_003
     "Click the map to add vertices, click a line to insert one, drag to move, "
@@ -36,23 +48,20 @@ REQUIRED_ASTERISK = "*"                                       # TC_008
 # ---------------------------------------------------------------------------
 # Validation / feedback messages
 # ---------------------------------------------------------------------------
-REGION_NAME_REQUIRED = "Region Name is required"
-REGION_NAME_TOO_LONG = "The label field must not be greater than 255 characters."
-DUPLICATE_PATTERN = re.compile(r"already exists|already been taken|duplicate", re.IGNORECASE)
+REGION_NAME_REQUIRED = REGION_NAME_REQUIRED_MESSAGE
+REGION_NAME_TOO_LONG = LABEL_TOO_LONG_MESSAGE
+DUPLICATE_PATTERN = DUPLICATE_ERROR_PATTERN
 REGION_UPDATED_SUCCESS_PATTERN = re.compile(
     r"(updated|saved).*success|success.*(updated|saved)", re.IGNORECASE
 )
-UNAUTHENTICATED_MESSAGE = "Unauthenticated."
-SERVER_UNREACHABLE_MESSAGE = "Unable to reach the server. Check your connection and try again."
 PERMISSION_PATTERN = re.compile(
     r"permission|unauthori[sz]ed|forbidden|not allowed|403", re.IGNORECASE
 )
-STACK_TRACE_PATTERN = re.compile(r"traceback|stack trace", re.IGNORECASE)
+STACK_TRACE_PATTERN = RAW_SERVER_ERROR_PATTERN
 
 # ---------------------------------------------------------------------------
 # Boundaries and viewports
 # ---------------------------------------------------------------------------
-MAX_NAME_LENGTH = 255
 LOADING_DELAY_MS = 2000
 # Approximate browser zoom 80% / 100% / 150% / 200% plus a 768 px wide window (TC_021)
 ZOOM_VIEWPORTS = [(1500, 1000), (1200, 800), (800, 533), (600, 400), (768, 800)]
@@ -161,11 +170,11 @@ REGION_VALIDATION_FAILURE = "Edit_Region_Validation_Failure_Test"   # 052
 # Security cases (053 - 056)
 # ---------------------------------------------------------------------------
 REGION_XSS = "Edit_Region_XSS_Name_Test"                     # 053
-XSS_PAYLOAD = "<script>alert(1)</script>"
+XSS_PAYLOAD = SCRIPT_TAG_PAYLOAD
 XSS_SELECTOR = 'script:has-text("alert(1)")'
 
 REGION_HTML = "Edit_Region_HTML_Name_Test"                   # 055
-HTML_PAYLOAD = "<b>Bold</b><img src=x onerror=alert(1)>"
+HTML_PAYLOAD = BOLD_IMG_ONERROR_PAYLOAD
 HTML_SELECTOR = "img[src='x'], b:has-text('Bold')"
 
 REGION_PERMISSION = "Edit_Region_Permission_Test"            # 056

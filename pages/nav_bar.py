@@ -2,11 +2,12 @@ import re
 
 from playwright.sync_api import Page, Locator, expect
 from config.config import Config
+from pages.base_page import BasePage
 
 
-class NavBar:
+class NavBar(BasePage):
     def __init__(self, page: Page):
-        self.page = page
+        super().__init__(page)
         # -----------------------------------------------------------
         # Logo
         # -----------------------------------------------------------
@@ -209,10 +210,7 @@ class NavBar:
         expect(self._locator_for(name)).to_have_attribute("aria-current", "page")
 
     def verify_network_explorer_url(self):
-        expect(self.page).to_have_url(Config.NETWORK_EXPLORER_URL, timeout=15000)
-
-    def verify_url(self, expected_url: str):
-        expect(self.page).to_have_url(expected_url, timeout=15000)
+        self.verify_url(Config.NETWORK_EXPLORER_URL)
 
     # =================================================================
     # Command palette (search)

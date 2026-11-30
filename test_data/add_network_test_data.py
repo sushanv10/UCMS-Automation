@@ -10,17 +10,27 @@ hierarchy row text "<ID> - <Region Name>".
 """
 import re
 
+from test_data.common_test_data import (  # explicit re-export (td.<NAME>)
+    ACTIVE_CHECKBOX_LABEL as ACTIVE_CHECKBOX_LABEL,
+    CANCEL_BUTTON_LABEL as CANCEL_BUTTON_LABEL,
+    COVERAGE_AREA_LABEL as COVERAGE_AREA_LABEL,
+    DETAILS_LABEL as DETAILS_LABEL,
+    DETAILS_TOO_LONG_FRAGMENT as DETAILS_TOO_LONG_FRAGMENT,
+    IMG_ONERROR_PAYLOAD as IMG_ONERROR_PAYLOAD,
+    LABEL_TOO_LONG_MESSAGE as LABEL_TOO_LONG_MESSAGE,
+    NETWORK_NAME_PLACEHOLDER as NETWORK_NAME_PLACEHOLDER,
+    NETWORK_NAME_REQUIRED_MESSAGE as NETWORK_NAME_REQUIRED_MESSAGE,
+    SCRIPT_TAG_PAYLOAD as SCRIPT_TAG_PAYLOAD,
+    SERVER_UNREACHABLE_MESSAGE as SERVER_UNREACHABLE_MESSAGE,
+    UNAUTHENTICATED_MESSAGE as UNAUTHENTICATED_MESSAGE,
+)
+
 # ---------------------------------------------------------------------------
 # Locators / labels
 # ---------------------------------------------------------------------------
 MODAL_TITLE = "Catalog - Add Network"
-NETWORK_NAME_PLACEHOLDER = "e.g., Lalitpur"
 NETWORK_NAME_LABEL = "Network Name"
-DETAILS_LABEL = "Details"
-COVERAGE_AREA_LABEL = "Coverage area"
-ACTIVE_CHECKBOX_LABEL = "Active"
 SUBMIT_BUTTON_LABEL = "Add Network"
-CANCEL_BUTTON_LABEL = "Cancel"
 REGION_BANNER_PREFIX = "Creating network under region: "
 
 # ---------------------------------------------------------------------------
@@ -41,9 +51,9 @@ POLYGON_POINTS = [(0.25, 0.25), (0.75, 0.25), (0.50, 0.75)]
 # ---------------------------------------------------------------------------
 # Validation / feedback messages
 # ---------------------------------------------------------------------------
-NETWORK_NAME_REQUIRED = "Network Name is required"
-NETWORK_NAME_TOO_LONG = "The label field must not be greater than 255 characters."
-DETAILS_TOO_LONG = "must not be greater than"
+NETWORK_NAME_REQUIRED = NETWORK_NAME_REQUIRED_MESSAGE
+NETWORK_NAME_TOO_LONG = LABEL_TOO_LONG_MESSAGE
+DETAILS_TOO_LONG = DETAILS_TOO_LONG_FRAGMENT
 DUPLICATE_NAME_ERROR = "already exists"
 PARENT_REGION_INVALID_MESSAGE = "The selected region is invalid."
 RAW_SQL_ERROR_FRAGMENT = "SQLSTATE"
@@ -52,10 +62,8 @@ NETWORK_ADDED_SUCCESS_PATTERN = re.compile(
     r"(added|created).*success|success.*(added|created)|network.*(added|created)",
     re.IGNORECASE,
 )
-NETWORK_ERROR_PATTERN = "Unauthenticated."
-SESSION_ERROR_PATTERN = (
-    "Unable to reach the server. Check your connection and try again."
-)
+NETWORK_ERROR_PATTERN = UNAUTHENTICATED_MESSAGE
+SESSION_ERROR_PATTERN = SERVER_UNREACHABLE_MESSAGE
 PARENT_REGION_ERROR_PATTERN = re.compile(
     r"(region.*(invalid|no longer exists|not found)|selected region is invalid)",
     re.IGNORECASE,
@@ -130,9 +138,9 @@ DETAILS_SESSION_CLEARED = "Valid details after session clear"    # 051
 # Name edge cases / payloads
 # ---------------------------------------------------------------------------
 WHITESPACE_ONLY_NETWORK_NAME = "   "                            # 040 (3 spaces)
-SCRIPT_INJECTION_PAYLOAD = "<script>alert(1)</script>"           # 047
+SCRIPT_INJECTION_PAYLOAD = SCRIPT_TAG_PAYLOAD  # 047
 SQL_INJECTION_PAYLOAD = "' OR '1'='1"                            # 047
-HTML_INJECTION_DETAILS = "<img src=x onerror=alert(1)>"          # 048
+HTML_INJECTION_DETAILS = IMG_ONERROR_PAYLOAD  # 048
 
 # ---------------------------------------------------------------------------
 # API route pattern for create-network interception

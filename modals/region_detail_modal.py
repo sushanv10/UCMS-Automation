@@ -1,16 +1,17 @@
 import re
 
 from playwright.sync_api import Page, Locator, expect
+
+from modals.base_modal import DetailsModal
 from test_data import region_detail_test_data as td
 
 # Matches the Coverage tree row text "Region: {ID} - {Name}" and captures {ID}.
 _TREE_ROW_ID_PATTERN = re.compile(r"Region:\s*(\S+)\s+-\s+")
 
 
-class RegionDetailsModal:
+class RegionDetailsModal(DetailsModal):
     def __init__(self, page: Page):
-        self.page = page
-        self._page = page
+        super().__init__(page)
 
         # ID of the region whose details modal was most recently opened via
         # open_for_region_name() / open_for_row(). Read from the Coverage
@@ -22,6 +23,7 @@ class RegionDetailsModal:
         # -----------------------------------------------------------
         self.modal_heading = page.get_by_role("heading", name=td.MODAL_TITLE)
         self.close_icon = page.get_by_title("Close")
+        self.close_x = self.close_icon
         self.close_button = page.get_by_text("Close", exact=True)
         self.modal_container = self._page.locator('[role="dialog"]')
 
@@ -56,10 +58,10 @@ class RegionDetailsModal:
         return self._page.get_by_text(f"Path: {region_id} - {region_name}", exact=True)
 
     def id_value(self, region_id: str) -> Locator:
-        return self._page.get_by_text(region_id, exact=True)
+        return self._text(region_id)
 
     def label_value(self, region_name: str) -> Locator:
-        return self._page.get_by_text(region_name, exact=True)
+        return self._text(region_name)
 
     # =================================================================
     # Locators by NAME only (no ID needed)
@@ -148,27 +150,9 @@ class RegionDetailsModal:
         """
         return self.open_for_row(self.region_tree_rows(region_name).nth(index))
 
-    def close_via_x(self):
-        expect(self.close_icon).to_be_visible()
-        self.close_icon.click()
-
-    def close_via_button(self):
-        expect(self.close_button).to_be_visible()
-        self.close_button.click()
-
-    def click_edit(self):
-        expect(self.edit_button).to_be_visible()
-        self.edit_button.click()
-
     # =================================================================
     # Assertions
     # =================================================================
-    def verify_modal_open(self):
-        expect(self.modal_heading).to_be_visible()
-
-    def verify_modal_closed(self):
-        expect(self.modal_heading).to_be_hidden()
-
     def verify_region_details(self, region_id: str, region_name: str):
         expect(self.path_text(region_id, region_name)).to_be_visible()
         expect(self.id_label).to_be_visible()

@@ -2,13 +2,14 @@
 
 from playwright.sync_api import Page, expect
 from config.config import Config
+from pages.base_page import BasePage
 from test_data.login_test_data import LOADING_BUTTON_TEXT
 
 
-class LoginPage:
+class LoginPage(BasePage):
 
     def __init__(self, page: Page):
-        self.page = page
+        super().__init__(page)
 
         # Locators
         self.username_input = page.locator("#username")
@@ -72,15 +73,8 @@ class LoginPage:
         self.click_sign_in()
 
     def verify_login_successful(self):
-        expect(self.page).to_have_url(
-            Config.NETWORK_EXPLORER_URL,
-            timeout=15000,
-        )
+        self.verify_url(Config.NETWORK_EXPLORER_URL)
 
-    def refresh_page(self):
-        """Refresh the current page."""
-        self.page.reload(wait_until="domcontentloaded")
-    
     def verify_login_page_visible(self):
         """Verify that the login form is visible."""
         expect(self.username_input).to_be_visible()

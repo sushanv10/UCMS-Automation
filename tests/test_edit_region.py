@@ -10,13 +10,15 @@ from playwright.sync_api import Page, expect
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 from config.config import Config
+from flows.auth_flow import login, login_and_open_coverage, open_coverage
+from flows.coverage_flow import reload_and_open_coverage
 from modals.add_region_modal import AddRegionModal
 from modals.edit_region_modal import EditRegionModal
 from modals.region_detail_modal import RegionDetailsModal
-from pages.login_page import LoginPage
 from pages.network_explorer_page import NetworkExplorerPage
 from test_data import edit_region_test_data as td
-from utils.helpers import unique
+from utils.helpers import unique, unique_with_length
+from utils.network_helpers import delay_write_requests, is_write_request
 
 pytestmark = [pytest.mark.edit_region, pytest.mark.timeout(180)]
 
@@ -38,21 +40,10 @@ class Ctx:
     region_id: str     # ID read from the tree at setup (compare only, never reused for lookups)
 
 
-def _login_and_open_coverage(page: Page, credentials: tuple[str, str]):
-    """Log in and open the Coverage panel."""
-    login_page = LoginPage(page)
-    explorer = NetworkExplorerPage(page)
+def _open_coverage_modals(page: Page, credentials: tuple[str, str]):
+    """Log in, open Coverage and return the page objects this suite works with."""
+    explorer = login_and_open_coverage(page, credentials)
     add = AddRegionModal(page)
-    username, password = credentials
-
-    login_page.navigate()
-    login_page.verify_login_page_visible()
-    login_page.login(username, password)
-    login_page.verify_login_successful()
-
-    explorer.verify_page_loaded()
-    explorer.open_coverage_panel()
-    explorer.verify_coverage_panel_open()
     add.verify_region_tree_loaded()
 
     return explorer, RegionDetailsModal(page), EditRegionModal(page), add
@@ -61,10 +52,7 @@ def _login_and_open_coverage(page: Page, credentials: tuple[str, str]):
 def _ensure_region(add: AddRegionModal, name: str):
     """Create the region through Add Region (no polygon) ONLY if it is not in the tree."""
     if add.region_tree_node(name).count() == 0:
-        add.open()
-        add.fill_region_name(name)
-        add.submit()
-        add.verify_modal_closed()
+        add.create_region(name)
         expect(add.region_tree_node(name).first).to_be_visible(timeout=15000)
 
 
@@ -79,7 +67,7 @@ def _prepare(
     Login -> make sure the region exists (a NEW unique one if unique_region) ->
     open Region Details -> (optionally) click Edit.
     """
-    explorer, tree, edit, add = _login_and_open_coverage(page, credentials)
+    explorer, tree, edit, add = _open_coverage_modals(page, credentials)
     name = unique(region) if unique_region else region
     _ensure_region(add, name)
 
@@ -96,10 +84,7 @@ def _prepare(
 # Flow helpers
 # ---------------------------------------------------------------------------
 def _reload(ctx: Ctx):
-    ctx.page.reload(wait_until="domcontentloaded")
-    ctx.explorer.verify_page_loaded()
-    ctx.explorer.open_coverage_panel()
-    ctx.explorer.verify_coverage_panel_open()
+    reload_and_open_coverage(ctx.page, ctx.explorer)
     ctx.add.verify_region_tree_loaded()
 
 
@@ -181,12 +166,6 @@ def _cancel_and_assert_original(ctx: Ctx):
     _assert_original(ctx)
 
 
-def _long_name(length: int, filler: str) -> str:
-    """Unique name of exactly `length` characters."""
-    suffix = unique("")  # "_" + 6 characters
-    return filler * (length - len(suffix)) + suffix
-
-
 def _assert_over_limit_rejected(ctx: Ctx, value: str):
     """A name longer than 255 characters is blocked in the field or rejected on save."""
     edit = ctx.edit
@@ -198,29 +177,9 @@ def _assert_over_limit_rejected(ctx: Ctx, value: str):
     _cancel_and_assert_original(ctx)
 
 
-# --- write requests (slow / failing / counted) ------------------------------
-def _is_write(request) -> bool:
-    return request.method in ("POST", "PUT", "PATCH") and request.resource_type in ("xhr", "fetch")
-
-
-def _delay_writes(page: Page, ms: int):
-    def handler(route):
-        if _is_write(route.request):
-            page.wait_for_timeout(ms)
-        route.continue_()
-
-    page.route("**/*", handler)
-
-
 def _login_again(ctx: Ctx, credentials: tuple[str, str]):
-    login_page = LoginPage(ctx.page)
-    login_page.navigate()
-    login_page.verify_login_page_visible()
-    login_page.login(*credentials)
-    login_page.verify_login_successful()
-    ctx.explorer.verify_page_loaded()
-    ctx.explorer.open_coverage_panel()
-    ctx.explorer.verify_coverage_panel_open()
+    login(ctx.page, credentials)
+    open_coverage(ctx.explorer)
     ctx.add.verify_region_tree_loaded()
 
 
@@ -616,7 +575,7 @@ def test_TC_EDIT_REGION_028_minimum_length_name(page, credentials):
 
 def test_TC_EDIT_REGION_029_maximum_length_name_255(page, credentials):
     ctx = _prepare(page, credentials, region=td.REGION_MAX_255, unique_region=True)
-    new_name = _long_name(td.MAX_NAME_LENGTH, td.MAX_255_FILLER)
+    new_name = unique_with_length(td.MAX_NAME_LENGTH, td.MAX_255_FILLER)
     assert len(new_name) == td.MAX_NAME_LENGTH
 
     _edit_and_save(ctx, new_name)
@@ -627,7 +586,7 @@ def test_TC_EDIT_REGION_029_maximum_length_name_255(page, credentials):
 
 def test_TC_EDIT_REGION_030_boundary_max_length_minus_one_254(page, credentials):
     ctx = _prepare(page, credentials, region=td.REGION_MAX_254, unique_region=True)
-    new_name = _long_name(td.MAX_254_LENGTH, td.MAX_254_FILLER)
+    new_name = unique_with_length(td.MAX_254_LENGTH, td.MAX_254_FILLER)
     assert len(new_name) == td.MAX_254_LENGTH
 
     _edit_and_save(ctx, new_name)
@@ -703,7 +662,7 @@ def test_TC_EDIT_REGION_039_save_button_loading_state(page, credentials):
     ctx = _prepare(page, credentials, region=td.REGION_LOADING, unique_region=True)
     new_name = unique(td.LOADING_NEW)
 
-    _delay_writes(page, td.LOADING_DELAY_MS)
+    delay_write_requests(page, td.LOADING_DELAY_MS)
     ctx.edit.fill_region_name(new_name)
     ctx.edit.save()
 
@@ -718,7 +677,7 @@ def test_TC_EDIT_REGION_040_double_click_sends_one_request(page, credentials):
     ctx = _prepare(page, credentials, region=td.REGION_DOUBLE_CLICK, unique_region=True)
     new_name = unique(td.DOUBLE_CLICK_NEW)
     writes: list[str] = []
-    page.on("request", lambda r: writes.append(r.url) if _is_write(r) else None)
+    page.on("request", lambda r: writes.append(r.url) if is_write_request(r) else None)
 
     ctx.edit.fill_region_name(new_name)
     ctx.edit.save_changes_button.dblclick()
@@ -911,7 +870,6 @@ def test_TC_EDIT_REGION_051_multiline_text_in_name_does_not_break_form(page, cre
         expect(ctx.edit.validation_alert).to_be_visible()
 
 
-
 def test_TC_EDIT_REGION_052_validation_failure_keeps_data_unchanged(page, credentials):
     ctx = _prepare(page, credentials, region=td.REGION_VALIDATION_FAILURE)
 
@@ -974,7 +932,7 @@ def test_TC_EDIT_REGION_056_user_without_role_cannot_edit(
     statuses: list[int] = []
     page.on(
         "response",
-        lambda r: statuses.append(r.status) if _is_write(r.request) else None,
+        lambda r: statuses.append(r.status) if is_write_request(r.request) else None,
     )
 
     ctx.tree.click_edit()

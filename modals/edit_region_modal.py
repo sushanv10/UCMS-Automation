@@ -2,6 +2,7 @@ import re
 
 from playwright.sync_api import Page, Locator, expect
 
+from modals.base_modal import FormModal
 from test_data import edit_region_test_data as td
 
 # Describes the focused element (used for the Tab-order check).
@@ -15,7 +16,7 @@ _FOCUS_JS = """
 """
 
 
-class EditRegionModal:
+class EditRegionModal(FormModal):
     """
     Page Object for the Catalog - Edit Region modal.
 
@@ -23,15 +24,18 @@ class EditRegionModal:
     (see RegionDetailsModal.click_edit).
     """
 
+    OPEN_TIMEOUT = 15000
+    CLOSE_TIMEOUT = 10000
+
     def __init__(self, page: Page):
-        self.page = page
-        self._page = page
+        super().__init__(page)
 
         # -----------------------------------------------------------
         # Modal chrome
         # -----------------------------------------------------------
         self.modal_heading = page.get_by_role("heading", name=td.MODAL_TITLE)
         self.close_button = page.get_by_title("Close").last
+        self.close_x = self.close_button
 
         # -----------------------------------------------------------
         # Region Name field - CONFIRMED via Playwright codegen
@@ -57,6 +61,7 @@ class EditRegionModal:
             "button",
             name=re.compile(rf"^({td.SAVE_BUTTON_LABEL}|{td.LOADING_BUTTON_TEXT})", re.IGNORECASE),
         )
+        self.submit_button = self.save_changes_button
         self.cancel_button = page.get_by_role("button", name=td.CANCEL_BUTTON_LABEL)
 
         # -----------------------------------------------------------
@@ -90,28 +95,10 @@ class EditRegionModal:
         ).first
 
     # =================================================================
-    # Open / close
-    # =================================================================
-    def verify_modal_open(self):
-        expect(self.modal_heading).to_be_visible(timeout=15000)
-
-    def verify_modal_closed(self):
-        expect(self.modal_heading).to_be_hidden(timeout=10000)
-
-    def close_via_x(self):
-        expect(self.close_button).to_be_visible()
-        self.close_button.click()
-
-    def cancel(self):
-        expect(self.cancel_button).to_be_visible()
-        self.cancel_button.click()
-
-    # =================================================================
     # Form actions
     # =================================================================
     def fill_region_name(self, name: str):
-        expect(self.region_name_input).to_be_visible()
-        self.region_name_input.fill(name)
+        self._fill_when_visible(self.region_name_input, name)
 
     def clear_region_name(self):
         self.region_name_input.fill("")
@@ -135,29 +122,20 @@ class EditRegionModal:
         self.region_name_input.press("Enter")
 
     def save(self):
-        expect(self.save_changes_button).to_be_visible()
-        self.save_changes_button.click()
+        self._click_when_visible(self.save_changes_button)
 
     def focus_order(self, max_steps: int = 15) -> list[str]:
         """Start in Region Name, press Tab repeatedly, return the order of the known controls."""
-        known = {
-            "name": self.region_name_input,
-            "zoom_in": self.leaflet_zoom_in_button,
-            "zoom_out": self.leaflet_zoom_out_button,
-            "cancel": self.cancel_button,
-            "save": self.save_changes_button,
-        }
-        self.region_name_input.focus()
-        order = ["name"]
-        for _ in range(max_steps):
-            self.page.keyboard.press("Tab")
-            for label, locator in known.items():
-                if locator.count() and locator.first.evaluate(
-                    "el => el === document.activeElement"
-                ):
-                    order.append(label)
-                    break
-        return order
+        return self._tab_focus_order(
+            {
+                "name": self.region_name_input,
+                "zoom_in": self.leaflet_zoom_in_button,
+                "zoom_out": self.leaflet_zoom_out_button,
+                "cancel": self.cancel_button,
+                "save": self.save_changes_button,
+            },
+            max_steps,
+        )
 
     def submit_outcome(self, attempts: int = 20) -> str:
         """After clicking Save: 'saved' (modal closed), 'error' (an alert) or 'timeout'."""
@@ -176,10 +154,10 @@ class EditRegionModal:
         expect(self.region_name_input).to_have_value(expected)
 
     def verify_save_enabled(self):
-        expect(self.save_changes_button).to_be_enabled()
+        self.verify_submit_enabled()
 
     def verify_save_disabled(self):
-        expect(self.save_changes_button).to_be_disabled()
+        self.verify_submit_disabled()
 
     def verify_elements_visible(self):
         """Every element listed in TC_003 - reports ALL missing ones by name."""
