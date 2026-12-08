@@ -65,6 +65,12 @@ class CoveragePanel:
             has_text=pattern
         )
 
+    def region_expand_button(self, region_name: str) -> Locator:
+        """Locate the expand control for a region in the Coverage tree."""
+        return self._region_container(region_name).get_by_role(
+            "button", name=re.compile(r"expand", re.I)
+        ).first
+
     def network_rows(
         self,
         region_id: str,
@@ -171,18 +177,19 @@ class CoveragePanel:
             name=re.compile(r"collapse", re.I)
         )
 
-        # Already expanded.
-        if collapse_button.count() > 0:
-            return
-
-        # Currently collapsed.
-        if expand_button.count() > 0:
+        # Expand first: the collapse locator may also match controls nested
+        # under this row, even while the region itself is collapsed.
+        if expand_button.count() > 0 and expand_button.first.is_visible():
             expand_button.first.click()
 
             expect(
                 collapse_button.first
             ).to_be_visible(timeout=10000)
 
+            return
+
+        # No visible expand control means the region is already expanded.
+        if collapse_button.count() > 0 and collapse_button.first.is_visible():
             return
 
         raise AssertionError(
@@ -255,12 +262,12 @@ class CoveragePanel:
             "button", name=re.compile(r"collapse", re.I)
         )
 
-        if collapse_button.count() > 0:
-            return
-
-        if expand_button.count() > 0:
+        if expand_button.count() > 0 and expand_button.first.is_visible():
             expand_button.first.click()
             expect(collapse_button.first).to_be_visible(timeout=10000)
+            return
+
+        if collapse_button.count() > 0 and collapse_button.first.is_visible():
             return
 
         # Some trees use a chevron without an accessible name – click first button.
