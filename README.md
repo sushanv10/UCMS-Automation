@@ -9,6 +9,7 @@ https://ucms.dev.geniussystems.com.np/login
 ```
 ucms_automation/
 ├── config/                # Environment configuration
+----flows/
 ├── modals/                # Modal page objects and actions
 ├── pages/                 # Page objects and navigation
 ├── test_data/             # Scenario data grouped by feature
@@ -99,17 +100,6 @@ reports/report.html
 
 Screenshots of failed tests are saved under `screenshots/`.
 
-
-## Important Notes for Beginners
-
-1. **Never hard-code passwords** – they live in `.env` (which is git-ignored).
-2. **Locators** use Playwright’s recommended methods (`get_by_role`, `get_by_label`, `get_by_text`).  
-   If a locator breaks after a UI change, open the page in headed mode and use Playwright Inspector:
-   ```bash
-   PWDEBUG=1 pytest tests/test_login.py::test_TC_LOGIN_001_login_with_valid_credentials
-   ```
-3. **Session behaviour** – After login the application restores the last visited page (Dashboard, Network Explorer, etc.). The tests only assert that the user is authenticated and is **not** on the login page.
-4. **Error messages** – Some validation texts are application-specific. If an assertion fails because of wording differences, update the expected text in `login_page.py` after inspecting the real UI.
 
 ---
 

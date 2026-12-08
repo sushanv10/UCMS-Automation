@@ -14,8 +14,8 @@ class EditNetworkModal(ActiveToggleMixin, FormModal):
     (see NetworkDetailsModal.click_edit).
     """
 
-    OPEN_TIMEOUT = 15000
-    CLOSE_TIMEOUT = 10000
+    # OPEN_TIMEOUT = 15000
+    # CLOSE_TIMEOUT = 10000
 
     def __init__(self, page: Page):
         super().__init__(page)

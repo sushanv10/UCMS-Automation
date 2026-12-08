@@ -160,7 +160,6 @@ class EditRegionModal(FormModal):
         self.verify_submit_disabled()
 
     def verify_elements_visible(self):
-        """Every element listed in TC_003 - reports ALL missing ones by name."""
         elements = {
             "heading": self.modal_heading,
             "close icon": self.close_button,
