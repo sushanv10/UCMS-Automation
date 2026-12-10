@@ -10,8 +10,8 @@ from test_data import edit_row_test_data as td
 class EditRowModal(ActiveToggleMixin, FormModal):
     """Opened from Row Details via the Edit button."""
 
-    # OPEN_TIMEOUT = 15000
-    # CLOSE_TIMEOUT = 10000
+    OPEN_TIMEOUT = 15000
+    CLOSE_TIMEOUT = 10000
 
     def __init__(self, page: Page):
         super().__init__(page)

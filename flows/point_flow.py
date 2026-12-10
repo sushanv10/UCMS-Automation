@@ -1,7 +1,6 @@
 """Reusable Add Point flow helpers for Network Explorer."""
 from __future__ import annotations
 
-import random
 import re
 from dataclasses import dataclass
 
@@ -14,6 +13,8 @@ from modals.row_details_modal import RowDetailsModal
 from pages.network_explorer_page import NetworkExplorerPage
 from test_data import add_point_test_data as td
 from utils.helpers import unique
+
+GEO_RE = r"-?\d+\.\d+\s*,\s*-?\d+\.\d+"
 
 
 @dataclass
@@ -31,6 +32,138 @@ class PointCtx:
     row_id: str = ""
     placement_position: tuple[float, float] | None = None
     placement_geo: tuple[float, float] | None = None  # lat, lng from the modal
+
+
+def modal_ctx(page: Page, credentials: tuple[str, str], **options) -> PointCtx:
+    """Prepare the shared fixture and open its Add Point modal."""
+    return prepare_point_ctx(page, credentials, open_modal=True, **options)
+
+
+def parse_geo(text: str) -> tuple[float, float]:
+    lat, lng = (float(part) for part in text.split(","))
+    return lat, lng
+
+
+def drag_modal_marker(page: Page, modal: AddPointModal, dx: int) -> None:
+    box = modal.map_container.locator(".leaflet-marker-icon").last.bounding_box()
+    assert box, "Modal map marker has no bounding box"
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + dx, y, steps=10)
+    page.mouse.up()
+    page.wait_for_timeout(500)
+
+
+def watch_dialogs(page: Page) -> list[str]:
+    dialogs: list[str] = []
+    page.on("dialog", lambda dialog: (dialogs.append(dialog.message), dialog.dismiss()))
+    return dialogs
+
+
+def expect_no_modal(page: Page) -> None:
+    expect(page.get_by_role("heading", name=td.MODAL_TITLE)).to_have_count(0)
+
+
+def create_and_verify(ctx: PointCtx, name: str, **fields) -> None:
+    create_named_point(ctx.modal, name=name, **fields)
+    hover_and_expect_point(ctx, name.strip(), fields.get("type_code", td.TYPE_CHAMBER))
+
+
+def create_typed_point(page: Page, credentials: tuple[str, str], label: str, type_code: str) -> None:
+    ctx = modal_ctx(page, credentials)
+    assert re.search(GEO_RE, ctx.modal.geo_value())
+    create_and_verify(
+        ctx, unique(f"Point_{label}_Create_Test"),
+        type_code=type_code, landmark=td.POINT_LANDMARK,
+    )
+
+
+def free_horizontal_pair(page: Page) -> list[tuple[float, float]]:
+    """Find separated empty spots at the same height for coordinate checks."""
+    wait_for_points_loaded(page)
+    candidates = [
+        (x / 100, y / 100)
+        for y in range(26, 71, 3)
+        for x in range(34, 75, 2)
+    ]
+    for attempt in range(td.MAX_ZOOM_STEPS + 1):
+        free = free_positions(page, candidates)
+        by_row: dict[float, list[float]] = {}
+        for x, y in free:
+            by_row.setdefault(y, []).append(x)
+        for y, xs in by_row.items():
+            xs.sort()
+            for left in xs:
+                right = next((x for x in xs if x - left >= 0.12), None)
+                if right is not None:
+                    return [(left, y), (right, y)]
+        if attempt < td.MAX_ZOOM_STEPS:
+            page.get_by_title("Zoom in").first.click()
+            wait_for_markers_settled(page, quiet_ms=450, timeout_ms=15000)
+    raise AssertionError("No two free spots at the same height")
+
+
+def fill_then_discard(page: Page, credentials: tuple[str, str], discard) -> None:
+    modal = modal_ctx(page, credentials).modal
+    name = unique("Point_Discard_Test")
+    modal.select_type(td.TYPE_CHAMBER)
+    modal.fill_point_name(name)
+    discard(modal)
+    modal.verify_modal_closed()
+    show_isolated_points(page)
+    expect(page.get_by_text(name, exact=True)).to_have_count(0)
+
+
+def toggle_category(page: Page, name: str) -> None:
+    show_isolated_points(page)
+    expect(category(page, name)).to_be_visible()
+    checkbox = page.get_by_role("checkbox", name=re.compile(rf"\b{name}\b", re.I))
+    checkbox.uncheck()
+    expect(checkbox).not_to_be_checked()
+
+
+def bulk_modal(page: Page, credentials: tuple[str, str]) -> AddPointModal:
+    modal = modal_ctx(page, credentials).modal
+    modal.open_bulk_tab()
+    return modal
+
+
+def bulk_coordinates(count: int) -> list[tuple[float, float]]:
+    """Spread CSV points across the map area with a per-run coordinate offset."""
+    if count < 1:
+        return []
+    lat_low, lat_high = td.BULK_LAT_RANGE
+    lng_low, lng_high = td.BULK_LNG_RANGE
+    run_offset = (int(unique("")[1:], 16) % 5000 + 1) / 1_000_000
+    return [
+        (round(lat_low + (lat_high - lat_low) * (i + 1) / (count + 1) + run_offset, 6),
+         round(lng_low + (lng_high - lng_low) * (i + 1) / (count + 1) + run_offset, 6))
+        for i in range(count)
+    ]
+
+
+def bulk_csv(*names: str) -> str:
+    details = (
+        ("PO", "Main street", "true"),
+        ("CH", "Near junction", "true"),
+        ("PP", "", "false"),
+    )
+    coordinates = bulk_coordinates(len(names))
+    rows = []
+    for index, (name, (lat, lng)) in enumerate(zip(names, coordinates)):
+        kind, landmark, active = details[index % len(details)]
+        rows.append(f"{name},{kind},{lat:.6f},{lng:.6f},{landmark},{active}")
+    return "\n".join([td.CSV_HEADER, *rows])
+
+
+def bulk_names(prefix: str) -> list[str]:
+    return [unique(f"{prefix}_{kind}") for kind in ("PO", "CH", "PP")]
+
+
+def expect_csv_rejected(modal: AddPointModal) -> None:
+    modal.expect_rows_ready(0)
+    expect(modal.import_button).to_be_disabled()
 
 
 # --- Fixtures ---------------------------------------------------------------
@@ -120,6 +253,21 @@ def _main_map(page: Page):
     return page.locator(".leaflet-container").first
 
 
+def main_map_marker_count(page: Page) -> int:
+    return _main_map(page).locator(".leaflet-marker-icon").count()
+
+
+def expect_main_map_marker_count_to_decrease(page: Page, previous_count: int) -> None:
+    page.wait_for_function(
+        """before => {
+          const map = document.querySelector('.leaflet-container');
+          return map && map.querySelectorAll('.leaflet-marker-icon').length < before;
+        }""",
+        arg=previous_count,
+        timeout=15000,
+    )
+
+
 def _marker_rects(page: Page) -> list[dict]:
     return _main_map(page).locator(".leaflet-marker-icon").evaluate_all(_MARKERS_JS)
 
@@ -142,8 +290,8 @@ _FREE_SPOTS_JS = """([positions, gap]) => {
   const map = document.querySelector('.leaflet-container');
   const box = map.getBoundingClientRect();
   const busy = [];
-  for (const el of map.querySelectorAll('.leaflet-marker-pane *, .leaflet-marker-icon, '
-                                        + 'path.leaflet-interactive, circle')) {
+  for (const el of map.querySelectorAll('.leaflet-marker-icon, '
+                                        + 'path.leaflet-interactive, circle.leaflet-interactive')) {
     const r = el.getBoundingClientRect();
     if (r.width && r.width < 80 && r.height < 80) busy.push(r);
   }
@@ -182,13 +330,13 @@ def wait_for_points_loaded(page: Page):
 
 
 def find_clear_position(page: Page) -> tuple[float, float]:
-    """Random map position with no existing point; zooms in if the view is full."""
+    """Choose the first clear map cell in a stable sweep; zoom if the view is full."""
     wait_for_points_loaded(page)
-    candidates = [(x / 100, y / 100) for x in range(34, 75, 2) for y in range(26, 71, 3)]
+    candidates = [(x / 100, y / 100) for y in range(26, 71, 3) for x in range(34, 75, 2)]
     for attempt in range(td.MAX_ZOOM_STEPS + 1):
         free = free_positions(page, candidates)
         if free:
-            return random.choice(free)
+            return free[0]
         if attempt < td.MAX_ZOOM_STEPS:
             page.get_by_title("Zoom in").first.click()
             wait_for_markers_settled(page, quiet_ms=450, timeout_ms=15000)
@@ -410,3 +558,73 @@ def hover_and_expect_cabinet_stack(ctx: PointCtx):
         f"{td.CABINET_STACK_SIZE} points at this spot. Click to choose one.", exact=True)
     assert _hover_until(ctx, message.is_visible), (
         f"No {td.CABINET_STACK_SIZE}-point message at {ctx.placement_geo}")
+
+
+# Click cabinet stack pins until the stack popup opens, then check its contents.
+CABINET_NAME_RE = re.compile(r"CAB(\d+)")
+_STACK_HEADER_RE = re.compile(r"(\d+)\s+points at this spot", re.I)
+
+
+def _stack_popup(page: Page):
+    # The hover tooltip has similar text, but it is a .leaflet-tooltip, not a popup.
+    return page.locator(".leaflet-popup").filter(has_text=_STACK_HEADER_RE)
+
+
+def open_stack_popup(ctx: PointCtx):
+    """Click the pin at ctx.placement_geo until its 'N points at this spot' list opens."""
+    popup = _stack_popup(ctx.page)
+    show_isolated_points(ctx.page, True)  # keep markers on; no counter needed
+    wait_for_markers_settled(ctx.page, quiet_ms=450, timeout_ms=15000)
+    _bring_into_view(ctx)
+    for _ in range(3):
+        for offset in _PIN_OFFSETS:
+            spot = _screen_position(ctx)
+            ctx.page.mouse.click(spot["x"], spot["y"] - offset)
+            try:
+                expect(popup).to_be_visible(timeout=2000)
+                return popup
+            except AssertionError:
+                continue  # missed the pin; try the next height
+    raise AssertionError(f"No stack popup opened for the pin at {ctx.placement_geo}")
+
+
+def _stack_entries(popup) -> tuple[int, list[tuple[str, str]]]:
+    """Return the header count and the (name, type) pairs listed under it."""
+    lines = [line.strip() for line in popup.inner_text().splitlines() if line.strip()]
+    start = next(i for i, line in enumerate(lines) if _STACK_HEADER_RE.search(line))
+    total = int(_STACK_HEADER_RE.search(lines[start]).group(1))
+    body = lines[start + 1:]
+    return total, list(zip(body[0::2], body[1::2]))
+
+
+def close_stack_popup(popup) -> None:
+    popup.locator(".leaflet-popup-close-button").click()
+    expect(popup).to_be_hidden(timeout=5000)
+
+
+def read_cabinet_stack(ctx: PointCtx) -> str:
+    """
+    Open the new cabinet's stack and return its generated name (e.g. 'CAB18').
+    Also checks the stack has one cabinet and that every chamber is named after it.
+    """
+    cabinet_label = td.TYPE_LABELS.get(td.TYPE_CABINET, "Cabinet")
+    chamber_label = td.TYPE_LABELS.get(td.TYPE_CHAMBER, "Chamber")
+
+    popup = open_stack_popup(ctx)
+    expect(popup).to_contain_text(cabinet_label, timeout=10000)
+    total, entries = _stack_entries(popup)
+
+    cabinets = [name for name, kind in entries if kind == cabinet_label]
+    assert len(cabinets) == 1, f"Expected one cabinet in the stack, got {cabinets}"
+    cabinet = cabinets[0]
+    assert CABINET_NAME_RE.fullmatch(cabinet), f"Unexpected cabinet name {cabinet!r}"
+
+    assert total == td.CABINET_STACK_SIZE, f"Stack header says {total} points"
+    assert len(entries) == total, f"Header says {total}, list shows {len(entries)}"
+    strays = [(name, kind) for name, kind in entries
+              if name != cabinet
+              and not (kind == chamber_label and name.startswith(f"{cabinet}_CH_"))]
+    assert not strays, f"Entries not belonging to {cabinet}: {strays}"
+
+    close_stack_popup(popup)
+    return cabinet

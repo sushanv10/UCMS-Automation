@@ -1,4 +1,4 @@
-"""Test data for Network Explorer - Add Point (TC_ADDPOINT_001 ... 104)."""
+"""Test data for Network Explorer - Add Point"""
 import re
 
 from test_data.common_test_data import (
@@ -14,9 +14,9 @@ from test_data.common_test_data import (
 )
 
 # Shared fixtures (created only if missing)
-REGION_NAME = "Region-Add_Point_Test"
-NETWORK_NAME = "Network-Add_Point_Test"
-ROW_NAME = "Row - Add_Point_Test"
+REGION_NAME = "Add_Point_Test-Region"
+NETWORK_NAME = "Add_Point_Test-Network"
+ROW_NAME = "Add_Point_Test-Row"
 NETWORK_SECOND = "Network-Add_Point_Second_Test"
 ROW_SECOND = "Row-Add_Point_Second_Test"
 ALTERNATE_ROW = "Row-Add_Point_Alternate_Test"
