@@ -1,8 +1,6 @@
 """
 Network Explorer - Add Point (TC_ADDPOINT_001 ... 104).
 
-Delete-dependent cases (024, 027, 081) are skipped.
-023 and 076 are xfail: the sheet disagrees with the current UI.
 """
 import re
 
@@ -241,7 +239,6 @@ def test_TC_ADDPOINT_023_network_required(page, credentials):
 @pytest.mark.skip(reason="Delete case: requires deleting a network.")
 def test_TC_ADDPOINT_024_deleted_and_no_row_networks_hidden(page, credentials):
     pass
-
 
 def test_TC_ADDPOINT_025_network_dropdown_filter(page, credentials):
     modal = modal_ctx(page, credentials, lalitpur=True).modal
@@ -925,3 +922,16 @@ def test_TC_ADDPOINT_104_bulk_cancel_discards(page, credentials):
     modal.verify_modal_closed()
     show_isolated_points(page)
     expect(page.get_by_text("Point_Bulk_Cancel_1", exact=True)).to_have_count(0)
+
+def test_TC_ADDPOINT_105_Restricted_Unauthorized_user_cannot_add_point(page, credentials, restricted_credentials):
+    # Ensure the shared coverage fixture exists before switching to the restricted user.
+    prepare_point_ctx(page, credentials, select_row=False)
+    clear_session(page)
+    ctx = prepare_point_ctx(page, restricted_credentials, open_modal=True)
+    name = unique("Point_Unauthorized_Create_Test")
+    ctx.modal.select_type(td.TYPE_CHAMBER)
+    ctx.modal.fill_point_name(name)
+    ctx.modal.create()
+    expect(ctx.modal.permission_error).to_be_visible(timeout=10000)
+    ctx.modal.verify_modal_open()
+    expect(ctx.modal.success_toast).to_have_count(0)
