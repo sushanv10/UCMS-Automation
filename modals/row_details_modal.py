@@ -10,80 +10,6 @@ from playwright.sync_api import Locator, Page, expect
 from modals.base_modal import DetailsModal
 from test_data import row_details_test_data as td
 
-# JS run in the browser: returns the rectangle the text actually occupies.
-# For elements that clip their content (overflow hidden / ellipsis) the element
-# box is used; otherwise the text range is used so overflow is detected.
-_TEXT_RECT_JS = """
-el => {
-    const cs = getComputedStyle(el);
-    const clipped = cs.overflowX !== 'visible';   // ellipsis / hidden = clipped by element
-    const box = el.getBoundingClientRect();
-    const range = document.createRange();
-    range.selectNodeContents(el);
-    const txt = range.getBoundingClientRect();
-    return {
-        left: clipped ? box.left : Math.min(box.left, txt.left),
-        right: clipped ? box.right : Math.max(box.right, txt.right),
-        top: box.top,
-        bottom: clipped ? box.bottom : Math.max(box.bottom, txt.bottom),
-    };
-}
-"""
-
-# Font size / colour (converted to sRGB through a canvas) of an element.
-_STYLE_JS = """
-el => {
-    const cs = getComputedStyle(el);
-    const c = document.createElement('canvas');
-    c.width = c.height = 1;
-    const g = c.getContext('2d', { willReadFrequently: true });
-    g.fillStyle = cs.color;
-    g.fillRect(0, 0, 1, 1);
-    const px = g.getImageData(0, 0, 1, 1).data;
-    return {
-        fontSize: parseFloat(cs.fontSize),
-        fontWeight: cs.fontWeight,
-        r: px[0], g: px[1], b: px[2],
-    };
-}
-"""
-
-# True when a full-page fixed/absolute overlay (the dimmed backdrop) sits on top at (5, 5).
-_OVERLAY_JS = """
-() => {
-    const el = document.elementFromPoint(5, 5);
-    if (!el || el === document.body || el === document.documentElement) return false;
-    if (el.closest('.leaflet-container')) return false;
-    const r = el.getBoundingClientRect();
-    const pos = getComputedStyle(el).position;
-    return (pos === 'fixed' || pos === 'absolute')
-        && r.width >= window.innerWidth * 0.95
-        && r.height >= window.innerHeight * 0.95;
-}
-"""
-
-# True when the element that currently has the focus shows an outline or a box-shadow ring.
-_FOCUS_RING_JS = """
-() => {
-    const el = document.activeElement;
-    if (!el || el === document.body) return false;
-    const cs = getComputedStyle(el);
-    const outline = cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) > 0;
-    const shadow = cs.boxShadow && cs.boxShadow !== 'none';
-    return Boolean(outline || shadow);
-}
-"""
-
-_IS_FOCUSED_JS = """
-el => {
-    const a = document.activeElement;
-    if (!a || a === document.body || a === document.documentElement) return false;
-    if (el === a || el.contains(a)) return true;
-    return ['BUTTON', 'A', 'INPUT', 'SELECT', 'TEXTAREA'].includes(a.tagName) && a.contains(el);
-}
-"""
-
-
 class RowDetailsModal(DetailsModal):
     """Page Object for Row Details (read-only view)."""
 
@@ -330,88 +256,8 @@ class RowDetailsModal(DetailsModal):
         expect(self.polygon_shapes).to_have_count(0)
 
     # =================================================================
-    # Layout helpers (overflow checks)
+    # Keyboard / focus helpers (row-specific; generic ones live in DetailsModal)
     # =================================================================
-    def visible_text_rect(self, locator: Locator) -> dict:
-        """Rect of the text as actually rendered (includes overflow, excludes clipped text)."""
-        return locator.first.evaluate(_TEXT_RECT_JS)
-
-    def assert_inside_modal(self, locator: Locator, name: str, tol: float = 1.0):
-        modal = self.modal_container.first.bounding_box()
-        assert modal, "Modal has no bounding box"
-        r = self.visible_text_rect(locator)
-        assert r["left"] >= modal["x"] - tol, (
-            f"{name} overflows modal on the left ({r['left']} < {modal['x']})"
-        )
-        assert r["right"] <= modal["x"] + modal["width"] + tol, (
-            f"{name} overflows modal on the right "
-            f"({r['right']} > {modal['x'] + modal['width']})"
-        )
-
-    def assert_modal_inside_viewport(self, tol: float = 2.0):
-        modal = self.modal_container.first.bounding_box()
-        vp = self.page.viewport_size
-        assert modal and vp, "Modal or viewport size not available"
-        assert modal["x"] >= -tol and modal["y"] >= -tol, "Modal starts outside the window"
-        assert modal["x"] + modal["width"] <= vp["width"] + tol, (
-            f"Modal is wider than the window ({modal['x'] + modal['width']} > {vp['width']})"
-        )
-        if modal["y"] + modal["height"] > vp["height"] + tol:
-            # Taller than the window: acceptable only because the overlay scrolls,
-            # and only if the footer buttons can be scrolled into view.
-            for name, btn in (("Edit", self.edit_button), ("Close", self.close_button)):
-                btn.scroll_into_view_if_needed()
-                box = btn.bounding_box()
-                assert box and box["y"] >= -tol and box["y"] + box["height"] <= vp["height"] + tol, (
-                    f"{name} button is cut off and cannot be reached by scrolling"
-                )
-
-    def assert_inside_viewport(self, locator: Locator, name: str, tol: float = 2.0):
-        box = locator.first.bounding_box()
-        vp = self.page.viewport_size
-        assert box and vp, f"{name} has no bounding box"
-        assert box["x"] >= -tol and box["x"] + box["width"] <= vp["width"] + tol, (
-            f"{name} is cut off horizontally"
-        )
-
-    def assert_no_overlap(self, items: list[tuple[str, Locator]], tol: float = 1.0):
-        boxes = []
-        for name, loc in items:
-            box = loc.first.bounding_box()
-            assert box, f"{name} has no bounding box"
-            boxes.append((name, box))
-        for i in range(len(boxes)):
-            for j in range(i + 1, len(boxes)):
-                n1, a = boxes[i]
-                n2, b = boxes[j]
-                ix = min(a["x"] + a["width"], b["x"] + b["width"]) - max(a["x"], b["x"])
-                iy = min(a["y"] + a["height"], b["y"] + b["height"]) - max(a["y"], b["y"])
-                assert not (ix > tol and iy > tol), f"{n1} overlaps {n2}"
-
-    def verify_overlay_dims_page(self):
-        assert self.page.evaluate(_OVERLAY_JS), (
-            "No full-page overlay (dimmed background) found behind the modal"
-        )
-
-    # =================================================================
-    # Style helpers (label vs value)
-    # =================================================================
-    def text_style(self, locator: Locator) -> dict:
-        s = locator.first.evaluate(_STYLE_JS)
-        s["luminance"] = 0.2126 * s["r"] + 0.7152 * s["g"] + 0.0722 * s["b"]
-        return s
-
-    # =================================================================
-    # Keyboard / focus helpers
-    # =================================================================
-    def is_focused(self, locator: Locator) -> bool:
-        try:
-            if locator.count() == 0:
-                return False
-            return bool(locator.first.evaluate(_IS_FOCUSED_JS, timeout=2000))
-        except Exception:
-            return False
-
     def focused_control(self) -> str | None:
         """'x', 'edit' or 'close' for the three modal buttons, otherwise None."""
         if self.is_focused(self.close_icon):
@@ -421,16 +267,6 @@ class RowDetailsModal(DetailsModal):
         if self.is_focused(self.close_button):
             return "close"
         return None
-
-    def focus_ring_visible(self) -> bool:
-        return bool(self.page.evaluate(_FOCUS_RING_JS))
-
-    def focus_inside_modal(self) -> bool:
-        return bool(
-            self.modal_container.first.evaluate(
-                "m => m.contains(document.activeElement)"
-            )
-        )
 
     # =================================================================
     # Map interaction helpers

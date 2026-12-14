@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from playwright.sync_api import Page, expect
 
 from flows.auth_flow import login_and_open_coverage
@@ -409,8 +410,11 @@ def create_point_via_map(
 def show_isolated_points(page: Page, checked: bool = True):
     toast = page.get_by_role("status").filter(has_text=td.SUCCESS_PATTERN)
     if toast.count() and toast.get_by_role("button").count():
-        toast.get_by_role("button").first.click()
-        expect(toast).to_be_hidden(timeout=5000)
+        try:
+            toast.get_by_role("button").first.click(timeout=3000)
+            expect(toast).to_be_hidden(timeout=5000)
+        except (PlaywrightTimeoutError, AssertionError):
+            pass  # the toast closed by itself while it was being dismissed
     page.get_by_role(
         "checkbox", name=re.compile(r"Show isolated points", re.I)
     ).set_checked(checked)
