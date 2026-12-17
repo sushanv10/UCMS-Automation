@@ -45,15 +45,20 @@ def parse_geo(text: str) -> tuple[float, float]:
     return lat, lng
 
 
-def drag_modal_marker(page: Page, modal: AddPointModal, dx: int) -> None:
-    box = modal.map_container.locator(".leaflet-marker-icon").last.bounding_box()
+def drag_modal_marker(page: Page, modal: AddPointModal, dx: int, dy: int = 0) -> None:
+    """Drag the draggable marker of a point modal's map by (dx, dy) px."""
+    markers = modal.map_container.locator(".leaflet-marker-draggable")
+    marker = markers.last if markers.count() else modal.map_container.locator(".leaflet-marker-icon").last
+    box = marker.bounding_box()
     assert box, "Modal map marker has no bounding box"
     x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
     page.mouse.move(x, y)
     page.mouse.down()
-    page.mouse.move(x + dx, y, steps=10)
+    page.wait_for_timeout(150)
+    page.mouse.move(x + dx, y + dy, steps=20)
+    page.wait_for_timeout(150)
     page.mouse.up()
-    page.wait_for_timeout(500)
+    page.wait_for_timeout(700)
 
 
 def watch_dialogs(page: Page) -> list[str]:
@@ -312,9 +317,20 @@ _FREE_SPOTS_JS = """([positions, gap]) => {
 }"""
 
 
-def free_positions(page: Page, positions: list) -> list[tuple[float, float]]:
+def free_positions(
+    page: Page,
+    positions: list,
+    *,
+    gap: float | None = None,
+) -> list[tuple[float, float]]:
     page.mouse.move(0, 0)
-    found = page.evaluate(_FREE_SPOTS_JS, [positions, td.MIN_MARKER_GAP_PX])
+    found = page.evaluate(
+        _FREE_SPOTS_JS,
+        [
+            positions,
+            td.MIN_MARKER_GAP_PX if gap is None else gap,
+        ],
+    )
     return [tuple(p) for p in found]
 
 
@@ -330,18 +346,205 @@ def wait_for_points_loaded(page: Page):
     wait_for_markers_settled(page, quiet_ms=300, timeout_ms=15000)
 
 
+def _current_map_zoom(page: Page) -> int:
+    """Read the current Leaflet zoom level from a rendered tile URL."""
+    zoom = page.evaluate("""
+        () => {
+            const map = document.querySelector('.leaflet-container');
+            if (!map) return null;
+
+            for (const tile of map.querySelectorAll('img.leaflet-tile')) {
+                const match = tile.src.match(/\\/(\\d+)\\/\\d+\\/\\d+/);
+                if (match) return Number(match[1]);
+            }
+
+            return null;
+        }
+    """)
+
+    if zoom is None:
+        raise AssertionError("Could not determine the current map zoom level")
+
+    return zoom
+
+
+def _pan_map(page: Page, direction: str) -> None:
+    """
+    Pan geographically in the requested direction.
+
+    Dragging the map moves its contents in the opposite direction.
+    """
+    map_box = _main_map(page).bounding_box()
+    assert map_box, "Main map bounding box not available"
+
+    cx = map_box["x"] + map_box["width"] / 2
+    cy = map_box["y"] + map_box["height"] / 2
+
+    dx = map_box["width"] * 0.65
+    dy = map_box["height"] * 0.65
+
+    movement = {
+        "right": (-dx, 0),
+        "left": (dx, 0),
+        "down": (0, -dy),
+        "up": (0, dy),
+    }
+
+    if direction not in movement:
+        raise ValueError(f"Unsupported pan direction: {direction}")
+
+    move_x, move_y = movement[direction]
+
+    page.mouse.move(cx, cy)
+    page.mouse.down()
+    page.mouse.move(cx + move_x, cy + move_y, steps=12)
+    page.mouse.up()
+
+    page.wait_for_timeout(350)
+    wait_for_markers_settled(
+        page,
+        quiet_ms=350,
+        timeout_ms=15000,
+    )
+
+
+def _spiral_directions(limit: int):
+    """
+    Generate an expanding search pattern:
+    right, down, left, left, up, up, right, right, right...
+    """
+    directions = ("right", "down", "left", "up")
+
+    for leg in range(1, limit + 1):
+        direction = directions[(leg - 1) % 4]
+        repeat = (leg + 1) // 2
+
+        for _ in range(repeat):
+            yield direction
+
+
+def _change_map_zoom(page: Page, target_zoom: int) -> bool:
+    """Move toward a target zoom level using the visible Leaflet controls."""
+    current = _current_map_zoom(page)
+
+    while current != target_zoom:
+        title = "Zoom in" if target_zoom > current else "Zoom out"
+        control = page.get_by_title(title).first
+
+        if not control.count() or not control.is_visible():
+            return False
+
+        classes = control.get_attribute("class") or ""
+        if "leaflet-disabled" in classes:
+            return False
+
+        control.click()
+
+        wait_for_markers_settled(
+            page,
+            quiet_ms=450,
+            timeout_ms=15000,
+        )
+
+        updated = _current_map_zoom(page)
+
+        if updated == current:
+            return False
+
+        current = updated
+
+    return True
+
+
+def _scan_current_viewport(
+    page: Page,
+    candidates: list[tuple[float, float]],
+    base_zoom: int,
+) -> tuple[float, float] | None:
+    """Find the first clear grid position in the current viewport."""
+    current_zoom = _current_map_zoom(page)
+
+    # Keep approximately the same geographic clearance at every zoom.
+    gap = td.MIN_MARKER_GAP_PX * (2 ** (current_zoom - base_zoom))
+
+    free = free_positions(
+        page,
+        candidates,
+        gap=gap,
+    )
+
+    return free[0] if free else None
+
+
 def find_clear_position(page: Page) -> tuple[float, float]:
-    """Choose the first clear map cell in a stable sweep; zoom if the view is full."""
+    """
+    Dynamically search for a clear point location.
+
+    Search order:
+      1. Scan the current viewport.
+      2. Pan in an expanding spiral and scan each viewport.
+      3. Zoom in once and scan again.
+      4. Zoom out progressively and repeat the search.
+
+    Returns normalized coordinates for the current viewport.
+    """
     wait_for_points_loaded(page)
-    candidates = [(x / 100, y / 100) for y in range(26, 71, 3) for x in range(34, 75, 2)]
-    for attempt in range(td.MAX_ZOOM_STEPS + 1):
-        free = free_positions(page, candidates)
-        if free:
-            return free[0]
-        if attempt < td.MAX_ZOOM_STEPS:
-            page.get_by_title("Zoom in").first.click()
-            wait_for_markers_settled(page, quiet_ms=450, timeout_ms=15000)
-    raise AssertionError("No free map position found; clean up old test points")
+
+    base_zoom = _current_map_zoom(page)
+
+    # Consistent grid across almost the entire visible map.
+    # The outer margin avoids map controls and viewport edges.
+    candidates = [
+        (x / 100, y / 100)
+        for y in range(12, 89, 8)
+        for x in range(12, 89, 8)
+    ]
+
+    max_pan_steps = 16
+
+    # Start at the current zoom, inspect a closer view, then progressively
+    # expand the geographical search area.
+    zoom_targets = (
+        [base_zoom, base_zoom + 1]
+        + [
+            base_zoom - step
+            for step in range(1, td.MAX_ZOOM_STEPS + 1)
+        ]
+    )
+
+    for target_zoom in zoom_targets:
+
+        if not _change_map_zoom(page, target_zoom):
+            continue
+
+        # Check the current viewport before moving.
+        position = _scan_current_viewport(
+            page,
+            candidates,
+            base_zoom,
+        )
+
+        if position is not None:
+            return position
+
+        # Search neighboring viewports in an expanding spiral.
+        for direction in _spiral_directions(max_pan_steps):
+
+            _pan_map(page, direction)
+
+            position = _scan_current_viewport(
+                page,
+                candidates,
+                base_zoom,
+            )
+
+            if position is not None:
+                return position
+
+    raise AssertionError(
+        "No free map position found after scanning the available "
+        "viewports and zoom levels. Check map boundaries or test data."
+    )
 
 
 def click_map_at(page: Page, pos: tuple[float, float]):
@@ -602,7 +805,7 @@ def _stack_entries(popup) -> tuple[int, list[tuple[str, str]]]:
 
 
 def close_stack_popup(popup) -> None:
-    popup.locator(".leaflet-popup-close-button").click()
+    popup.get_by_text("×", exact=True).click()
     expect(popup).to_be_hidden(timeout=5000)
 
 

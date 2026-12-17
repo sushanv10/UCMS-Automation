@@ -35,8 +35,7 @@ PLACEMENT_TOOLTIP = re.compile(r"Click on map to add a point \(click again to ca
 POINT_NAME_PLACEHOLDER = "e.g., Point A1"
 LANDMARK_PLACEHOLDER = "e.g., Near ABC Bank"
 GEO_PLACEHOLDER = re.compile(r"Enter GPS coordinates", re.I)
-NETWORK_OPTIONAL_HELPER = re.compile(r"Leave blank to create the point without a network", re.I)
-NETWORK_HELPER = re.compile(r"a point cannot be created without a network", re.I)
+NETWORK_HELPER = re.compile(r"Taken from the network you are viewing on the map.", re.I)
 CABINET_HELPER = re.compile(r"next cabinet number|32 chambers", re.I)
 BULK_NETWORK_HELPER = re.compile(r"Applied to all imported points", re.I)
 CSV_REQUIRED_COLUMNS = re.compile(r"Required columns:\s*label,\s*type,\s*lat,\s*lng", re.I)
@@ -72,7 +71,7 @@ GEO_FORMAT_ERROR = "Invalid format. Use: lat, lng (e.g., 27.7172, 85.3240)"
 NAME_TOO_LONG = re.compile(r"255|too long|maximum", re.I)
 SUCCESS_PATTERN = re.compile(r"(created|saved|import).*success|success.*(created|saved|import)", re.I)
 CREATE_FAILED = re.compile(r"Failed to create point|please try again", re.I)
-NETWORK_INVALID = re.compile(r"selected network is invalid", re.I)
+# NETWORK_INVALID = re.compile(r"selected network is invalid", re.I)
 PERMISSION_PATTERN = re.compile(r"permission|unauthori[sz]ed|forbidden|not allowed", re.I)
 
 # Map placement

@@ -48,7 +48,7 @@ class Config:
     HEADLESS = os.getenv("HEADLESS", "true").lower() in {"true", "1", "yes"}
     SLOW_MO = int(os.getenv("SLOW_MO", "0"))
     DEFAULT_TIMEOUT = int(os.getenv("DEFAULT_TIMEOUT", "30000"))
-    VIEWPORT = {"width": 1920, "height": 1080}
+    VIEWPORT = {"width": 1024, "height": 768}
 
     # Paths
     SCREENSHOTS_DIR = PROJECT_ROOT / "screenshots"

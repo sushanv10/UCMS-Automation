@@ -119,11 +119,11 @@ class PointDetailsModal(DetailsModal):
         ).or_(
             self.modal_container.get_by_role("button", name=re.compile(r"help", re.I))
         ).first
-        # self.help_button = page.locator("Point Guide")
         self.core_port_mapping_button = self.modal_container.get_by_title(
             "Core/Port Mapping"
         )
-        self.edit_button = self.modal_container.get_by_title("Edit point")
+        # page-wide: the newest Point Details (a chamber opens over its cabinet) owns the last pencil
+        self.edit_button = page.get_by_title("Edit point").last
         self.delete_button = self.modal_container.get_by_title("Delete point")
         self.header_action_buttons = (
             self.help_button,

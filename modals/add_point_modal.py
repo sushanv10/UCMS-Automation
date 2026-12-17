@@ -26,7 +26,7 @@ class AddPointModal(ActiveToggleMixin, FormModal):
         self.type_select = page.get_by_label("Type")
         self.network_input = page.get_by_role("combobox", name="Network")
         self.network_helper = page.get_by_text(td.NETWORK_HELPER).first
-        self.network_optional_helper = page.get_by_text(td.NETWORK_OPTIONAL_HELPER).first
+        self.network_helper = page.get_by_text(td.NETWORK_HELPER).first
         self.row_select = page.get_by_role("combobox", name="Row")
         self.cabinet_helper = page.get_by_text(td.CABINET_HELPER).first
         self.landmark_input = page.get_by_placeholder(td.LANDMARK_PLACEHOLDER)
@@ -53,7 +53,7 @@ class AddPointModal(ActiveToggleMixin, FormModal):
             td.UNAUTHENTICATED_MESSAGE, exact=True)
         self.server_unreachable_error_toast = page.get_by_text(td.NO_NETWORK_CONNECTION)
         self.create_failed_toast = page.get_by_text(td.CREATE_FAILED).first
-        self.network_invalid_error = page.get_by_text(td.NETWORK_INVALID).first
+        # self.network_invalid_error = page.get_by_text(td.NETWORK_INVALID).first
         self.permission_error = page.get_by_text(td.PERMISSION_PATTERN).first
 
         # Bulk tab

@@ -21,6 +21,7 @@ from flows.point_flow import (
     add_marker_button,
     create_named_point,
     create_unnamed_point,
+    read_isolated_count,
     select_row_checkbox,
     show_isolated_points,
     toggle_placement_mode,
@@ -59,26 +60,30 @@ class DetailsCtx(PointCtx):
 
 # --- Fixture setup ----------------------------------------------------------
 def prepare_details_ctx(
-    page: Page, credentials: tuple[str, str], *specs: td.PointSpec
+    page: Page, credentials: tuple[str, str], *specs: td.PointSpec,
+    names: tuple[str, str, str] = (td.REGION_NAME, td.NETWORK_NAME, td.ROW_NAME),
+    extra_networks: tuple[tuple[str, str], ...] = (),
 ) -> DetailsCtx:
-    """Log in, ensure region/network/row, select the row and ensure `specs`."""
+    """
+    Log in, ensure region/network/row (`names`, plus any `extra_networks` of
+    (network, row)), select the row and ensure `specs`.
+    """
+    region, network, row = names
     explorer = login_and_open_coverage(page, credentials)
     tree = CoveragePanel(page)
-    ensure_row(
-        page, tree, explorer, td.REGION_NAME, td.NETWORK_NAME, td.ROW_NAME,
-        wait_for_idle=True, active=True,
-    )
-    region_id = tree.get_region_id(td.REGION_NAME)
-    tree.expand_region(td.REGION_NAME)
-    network_id = tree.get_network_id(region_id, td.NETWORK_NAME)
-    tree.expand_network(region_id, td.NETWORK_NAME)
+    for net, row_name in ((network, row), *extra_networks):
+        ensure_row(page, tree, explorer, region, net, row_name, wait_for_idle=True, active=True)
+    region_id = tree.get_region_id(region)
+    tree.expand_region(region)
+    network_id = tree.get_network_id(region_id, network)
+    tree.expand_network(region_id, network)
 
     ctx = DetailsCtx(
         page=page, explorer=explorer, tree=tree,
         modal=AddPointModal(page), details=RowDetailsModal(page),
-        region=td.REGION_NAME, network=td.NETWORK_NAME, row=td.ROW_NAME,
+        region=region, network=network, row=row,
         region_id=region_id, network_id=network_id,
-        row_id=tree.get_row_id(network_id, td.ROW_NAME),
+        row_id=tree.get_row_id(network_id, row),
         point=PointDetailsModal(page),
     )
     select_row_checkbox(ctx)
@@ -92,6 +97,27 @@ def set_category(page: Page, name: str, checked: bool) -> None:
     """Check / uncheck 'Linked' (C1) or 'Unlinked' (C2) in the Isolated points panel."""
     show_isolated_points(page, True)
     page.get_by_role("checkbox", name=re.compile(rf"\b{name}\b", re.I)).set_checked(checked)
+
+
+def isolated_counts(page: Page) -> tuple[int, int, int]:
+    """Counter of the Isolated points panel with both categories, only Linked, only Unlinked."""
+    def count(linked: bool, unlinked: bool) -> int:
+        set_category(page, "Linked", linked)
+        set_category(page, "Unlinked", unlinked)
+        wait_for_markers_settled(page, quiet_ms=450, timeout_ms=15000)
+        page.wait_for_timeout(1000)
+        last = None
+        for _ in range(10):  # the counter is debounced: read until it is stable
+            current = read_isolated_count(page)
+            if current == last:
+                return current
+            last = current
+            page.wait_for_timeout(500)
+        return last
+
+    result = count(True, True), count(True, False), count(False, True)
+    count(True, True)
+    return result
 
 
 def show_isolated_categories(page: Page) -> None:

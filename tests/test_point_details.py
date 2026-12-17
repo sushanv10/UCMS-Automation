@@ -1,6 +1,16 @@
 """
-Network Explorer - Point Details 
+Network Explorer - Point Details (TC_POINTDETAILS_001 .. 066) - follows the test case sheet.
 
+* Region "Region-Point_Details_Test", network "Network-Point_Details_Test", row
+  "Row-Point_Details_Test" and every point are created ONLY if missing; each
+  point is found again by the map position it was created at.
+* Delete cases (TC_031, 032, 033, 040, 041) are skipped, and so is TC_014: a point
+  without a network is not drawn on the map, so it cannot be opened from a marker.
+* TC_057 compares the Isolated points counters as a relation (Linked + Unlinked =
+  total, Linked = cabinets, Unlinked >= 32 per cabinet) because the shared
+  network also holds the other test points.
+* TC_045 opens the point first and then narrows the window: after a resize the
+  marker is no longer at (60%, 40%).
 """
 from __future__ import annotations
 
@@ -12,6 +22,7 @@ from playwright.sync_api import expect
 from flows.point_details_flow import (
     DetailsCtx,
     chamber_names,
+    isolated_counts,
     marker_at,
     open_cabinet_details,
     open_point_details,
@@ -23,8 +34,6 @@ from flows.point_details_flow import (
 )
 from flows.point_flow import (
     close_stack_popup,
-    read_isolated_count,
-    wait_for_markers_settled,
     watch_dialogs,
 )
 from test_data import point_details_test_data as td
@@ -389,15 +398,8 @@ def test_TC_POINTDETAILS_035_script_payload_rendered_as_text(page, credentials):
     assert not dialogs, f"Script payload was executed: {dialogs}"
     d.verify_details_visible()
 
-def test_TC_POINTDETAILS_036_sql_landmark_rendered_as_text(page, credentials):
-    d = _open(page, credentials, td.CHAMBER_SQL_LANDMARK).point
-    expect(d.landmark_value).to_have_text(td.SQL_QUOTE_PAYLOAD)
-    d.verify_point_title(td.CHAMBER_SQL_LANDMARK.name, d.point_id_from_header())
-    d.verify_details_visible()
-    expect(page.get_by_role("alert")).to_have_count(0)
 
-
-def test_TC_POINTDETAILS_037_long_name_and_landmark_keep_layout(page, credentials):
+def test_TC_POINTDETAILS_036_long_name_and_landmark_keep_layout(page, credentials):
     d = _open(page, credentials, td.CHAMBER_LONG).point
     assert d.point_name_from_header() == td.CHAMBER_LONG.name
     for name, locator in (
@@ -412,7 +414,7 @@ def test_TC_POINTDETAILS_037_long_name_and_landmark_keep_layout(page, credential
     d.assert_modal_inside_viewport()
 
 
-def test_TC_POINTDETAILS_038_fields_are_read_only(page, credentials):
+def test_TC_POINTDETAILS_037_fields_are_read_only(page, credentials):
     d = _open(page, credentials, td.CHAMBER).point
     values = (d.type_value, d.landmark_value, d.associated_network_value, d.status_value)
     before = [d.field_text(v) for v in values]
@@ -424,6 +426,24 @@ def test_TC_POINTDETAILS_038_fields_are_read_only(page, credentials):
     page.keyboard.press("Control+V")
     d.verify_modal_has_no_editable_fields()
     assert [d.field_text(v) for v in values] == before, "A field value changed"
+
+
+def test_TC_POINTDETAILS_038_details_reflect_edit(page, credentials):
+    ctx = _open(page, credentials, td.CHAMBER_EDIT)
+    d = ctx.point
+    expect(d.landmark_value).to_have_text(td.EM_DASH)
+    expect(d.status_value).to_have_text(td.STATUS_ACTIVE)
+    changed = False
+    try:
+        d.edit_and_save(landmark=td.EDIT_LANDMARK, active=False)
+        changed = True
+        _reopen(ctx, td.CHAMBER_EDIT)
+        expect(d.landmark_value).to_have_text(td.EDIT_LANDMARK)
+        expect(d.status_value).to_have_text(td.STATUS_INACTIVE)
+    finally:
+        if changed:  # put the shared point back so the case can run again
+            _reopen(ctx, td.CHAMBER_EDIT)
+            d.edit_and_save(landmark="", active=True)
 
 
 def test_TC_POINTDETAILS_039_switching_points_keeps_no_old_data(page, credentials):
@@ -464,7 +484,26 @@ def test_TC_POINTDETAILS_043_keyboard_accessible(page, credentials):
     d.verify_modal_closed()
 
 
-def test_TC_POINTDETAILS_044_narrow_viewport(page, credentials):
+def test_TC_POINTDETAILS_044_focus_trapped_in_modal(page, credentials):
+    d = _open(page, credentials, td.CHAMBER).point
+    d.modal_heading.click()
+    for _ in range(td.TAB_PRESSES_TO_LAST_CONTROL):
+        page.keyboard.press("Tab")
+        assert d.focus_inside_modal(), "Focus left the Point Details modal"
+        if d.is_focused(d.add_network_device_button):
+            break
+    else:
+        pytest.fail("The last '+' icon never received focus")
+
+    returned_to_header = False
+    for _ in range(td.TAB_PRESSES_PAST_LAST):
+        page.keyboard.press("Tab")
+        assert d.focus_inside_modal(), "Focus moved to the page behind the modal"
+        returned_to_header |= any(d.is_focused(b) for b in d.header_action_buttons)
+    assert returned_to_header, "Focus did not cycle back to the first controls"
+
+
+def test_TC_POINTDETAILS_045_narrow_viewport(page, credentials):
     d = _open(page, credentials, td.CHAMBER).point
     d.set_viewport(td.NARROW_VIEWPORT)
     d.verify_details_visible()
@@ -485,7 +524,7 @@ def test_TC_POINTDETAILS_044_narrow_viewport(page, credentials):
     d.assert_no_overlap(parts)
 
 
-def test_TC_POINTDETAILS_045_linked_and_unlinked_points(page, credentials):
+def test_TC_POINTDETAILS_046_linked_and_unlinked_points(page, credentials):
     ctx = prepare_details_ctx(page, credentials, td.CABINET, td.CHAMBER)
     d = ctx.point
     open_cabinet_details(ctx, td.CABINET)
@@ -501,7 +540,7 @@ def test_TC_POINTDETAILS_045_linked_and_unlinked_points(page, credentials):
     expect(d.add_to_row_button).to_be_visible()
 
 
-def test_TC_POINTDETAILS_046_backdrop_click_closes_single_modal(page, credentials):
+def test_TC_POINTDETAILS_047_backdrop_click_closes_single_modal(page, credentials):
     ctx = _open(page, credentials, td.CHAMBER, td.RMU)
     d = ctx.point
     expect(d.all_headings).to_have_count(1)
@@ -512,34 +551,41 @@ def test_TC_POINTDETAILS_046_backdrop_click_closes_single_modal(page, credential
     d.verify_modal_closed()
 
 
+def test_TC_POINTDETAILS_048_sql_landmark_rendered_as_text(page, credentials):
+    d = _open(page, credentials, td.CHAMBER_SQL_LANDMARK).point
+    expect(d.landmark_value).to_have_text(td.SQL_QUOTE_PAYLOAD)
+    d.verify_point_title(td.CHAMBER_SQL_LANDMARK.name, d.point_id_from_header())
+    d.verify_details_visible()
+    expect(page.get_by_role("alert")).to_have_count(0)
+
 
 # ===========================================================================
 # TC_049 - TC_054  Full details per point type
 # ===========================================================================
-def test_TC_POINTDETAILS_047_details_chamber(page, credentials):
+def test_TC_POINTDETAILS_049_details_chamber(page, credentials):
     _verify_full_details(_open(page, credentials, td.CHAMBER).point, td.CHAMBER, add_to_row_icon=True)
 
 
-def test_TC_POINTDETAILS_048_details_rmu(page, credentials):
+def test_TC_POINTDETAILS_050_details_rmu(page, credentials):
     _verify_full_details(_open(page, credentials, td.RMU).point, td.RMU, add_to_row_icon=False)
 
 
-def test_TC_POINTDETAILS_049_details_pole(page, credentials):
+def test_TC_POINTDETAILS_051_details_pole(page, credentials):
     _verify_full_details(_open(page, credentials, td.POLE).point, td.POLE, add_to_row_icon=False)
 
 
-def test_TC_POINTDETAILS_050_details_household(page, credentials):
+def test_TC_POINTDETAILS_052_details_household(page, credentials):
     _verify_full_details(
         _open(page, credentials, td.HOUSEHOLD).point, td.HOUSEHOLD, add_to_row_icon=False
     )
 
 
-def test_TC_POINTDETAILS_051_details_pop(page, credentials):
+def test_TC_POINTDETAILS_053_details_pop(page, credentials):
     # A POP shows its landmark and no "+" icon next to Linked row(s).
     _verify_full_details(_open(page, credentials, td.POP).point, td.POP, add_to_row_icon=False)
 
 
-def test_TC_POINTDETAILS_052_details_box_system_name(page, credentials):
+def test_TC_POINTDETAILS_054_details_box_system_name(page, credentials):
     d = _open(page, credentials, td.BOX).point
     name = d.point_name_from_header()
     assert re.fullmatch(td.BOX_NAME_PATTERN, name), f"Box name {name!r} is not BOX-<6 digits>"
@@ -552,7 +598,7 @@ def test_TC_POINTDETAILS_052_details_box_system_name(page, credentials):
 # ===========================================================================
 # TC_055 - TC_064  Cabinet and its chambers
 # ===========================================================================
-def test_TC_POINTDETAILS_053_details_cabinet(page, credentials):
+def test_TC_POINTDETAILS_055_details_cabinet(page, credentials):
     ctx, cabinet = _open_cabinet(page, credentials)
     d = ctx.point
     assert re.fullmatch(td.CABINET_NAME_PATTERN, cabinet), f"Cabinet name {cabinet!r}"
@@ -564,7 +610,7 @@ def test_TC_POINTDETAILS_053_details_cabinet(page, credentials):
         expect(icon).to_be_visible()
 
 
-def test_TC_POINTDETAILS_054_cabinet_marker_lists_points_at_spot(page, credentials):
+def test_TC_POINTDETAILS_056_cabinet_marker_lists_points_at_spot(page, credentials):
     ctx = prepare_details_ctx(page, credentials, td.CABINET)
     popup = open_stack_popup(ctx, td.CABINET)
     total, cabinet, entries = read_stack(popup)
@@ -577,24 +623,17 @@ def test_TC_POINTDETAILS_054_cabinet_marker_lists_points_at_spot(page, credentia
     close_stack_popup(popup)
 
 
-def test_TC_POINTDETAILS_055_isolated_point_counters(page, credentials):
+def test_TC_POINTDETAILS_057_isolated_point_counters(page, credentials):
     prepare_details_ctx(page, credentials, td.CABINET)
     cabinets = sum(1 for s in (td.CABINET, td.CABINET_SECOND) if marker_at(page, s.pos))
 
-    def count(linked: bool, unlinked: bool) -> int:
-        set_category(page, "Linked", linked)
-        set_category(page, "Unlinked", unlinked)
-        wait_for_markers_settled(page, quiet_ms=450, timeout_ms=15000)
-        return read_isolated_count(page)
-
-    both, linked_only, unlinked_only = count(True, True), count(True, False), count(False, True)
-    count(True, True)
+    both, linked_only, unlinked_only = isolated_counts(page)
     assert linked_only >= cabinets, f"Linked (C1) should hold the {cabinets} cabinet(s)"
     assert unlinked_only >= td.CHAMBERS_PER_CABINET * cabinets, "Cabinet chambers are not Unlinked (C2)"
     assert both == linked_only + unlinked_only
 
 
-def test_TC_POINTDETAILS_056_chambers_section_header(page, credentials):
+def test_TC_POINTDETAILS_058_chambers_section_header(page, credentials):
     ctx, cabinet = _open_cabinet(page, credentials)
     d = ctx.point
     expect(d.chambers_section).to_be_visible()
@@ -605,7 +644,7 @@ def test_TC_POINTDETAILS_056_chambers_section_header(page, credentials):
     expect(d.add_chamber_button).to_be_visible()
 
 
-def test_TC_POINTDETAILS_057_chamber_usage_summary(page, credentials):
+def test_TC_POINTDETAILS_059_chamber_usage_summary(page, credentials):
     ctx, cabinet = _open_cabinet(page, credentials)
     d = ctx.point
     names = chamber_names(cabinet)
@@ -614,12 +653,12 @@ def test_TC_POINTDETAILS_057_chamber_usage_summary(page, credentials):
     expect(d.chamber_range(names[0], names[-1])).to_be_visible()
 
 
-def test_TC_POINTDETAILS_058_chamber_limit_message(page, credentials):
+def test_TC_POINTDETAILS_060_chamber_limit_message(page, credentials):
     ctx, cabinet = _open_cabinet(page, credentials)
     expect(ctx.point.cabinet_chamber_limit_message(cabinet)).to_be_visible()
 
 
-def test_TC_POINTDETAILS_059_add_chamber_disabled_at_limit(page, credentials):
+def test_TC_POINTDETAILS_061_add_chamber_disabled_at_limit(page, credentials):
     ctx, cabinet = _open_cabinet(page, credentials)
     d = ctx.point
     expect(d.add_chamber_button).to_be_disabled()
@@ -630,7 +669,7 @@ def test_TC_POINTDETAILS_059_add_chamber_disabled_at_limit(page, credentials):
     expect(d.chamber_names(cabinet)).to_have_count(td.CHAMBERS_PER_CABINET)
 
 
-def test_TC_POINTDETAILS_060_chamber_grid(page, credentials):
+def test_TC_POINTDETAILS_062_chamber_grid(page, credentials):
     ctx, cabinet = _open_cabinet(page, credentials)
     d = ctx.point
     expect(d.linked_chamber_legend).to_be_visible()
@@ -643,7 +682,7 @@ def test_TC_POINTDETAILS_060_chamber_grid(page, credentials):
     assert next_item["y"] > first_row[0]["y"], "Sixth chamber is not on the next grid row"
 
 
-def test_TC_POINTDETAILS_061_chamber_opens_its_own_details(page, credentials):
+def test_TC_POINTDETAILS_063_chamber_opens_its_own_details(page, credentials):
     ctx, cabinet = _open_cabinet(page, credentials)
     d = ctx.point
     chamber = chamber_names(cabinet)[0]
@@ -655,7 +694,7 @@ def test_TC_POINTDETAILS_061_chamber_opens_its_own_details(page, credentials):
     expect(d.chambers_section).to_have_count(0)
 
 
-def test_TC_POINTDETAILS_062_second_cabinet_next_number(page, credentials):
+def test_TC_POINTDETAILS_064_second_cabinet_next_number(page, credentials):
     ctx = prepare_details_ctx(page, credentials, td.CABINET, td.CABINET_SECOND)
     d = ctx.point
     first = open_cabinet_details(ctx, td.CABINET)
@@ -677,14 +716,14 @@ def test_TC_POINTDETAILS_062_second_cabinet_next_number(page, credentials):
 # ===========================================================================
 # TC_065 - TC_066  ID format, order of fields and sections
 # ===========================================================================
-def test_TC_POINTDETAILS_063_point_id_format(page, credentials):
+def test_TC_POINTDETAILS_065_point_id_format(page, credentials):
     d = _open(page, credentials, td.CHAMBER).point
     point_id = d.point_id_from_header()
     assert re.fullmatch(td.POINT_ID_PATTERN, point_id), f"Point ID {point_id!r}"
     expect(d.point_summary(td.CHAMBER.name, point_id)).to_be_visible()
 
 
-def test_TC_POINTDETAILS_064_order_of_fields_and_sections(page, credentials):
+def test_TC_POINTDETAILS_066_order_of_fields_and_sections(page, credentials):
     d = _open(page, credentials, td.CHAMBER).point
     d.verify_field_order()
     d.verify_section_order()

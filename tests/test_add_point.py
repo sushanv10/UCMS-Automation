@@ -198,7 +198,7 @@ def test_TC_ADDPOINT_019_box_layout(page, credentials):
     modal = modal_ctx(page, credentials).modal
     modal.select_type(td.TYPE_BOX)
     modal.verify_box_layout()
-    expect(modal.network_optional_helper).to_be_visible()
+    expect(modal.network_helper).to_be_visible()
     expect(modal.landmark_input).to_be_visible()
     expect(modal.active_checkbox).to_be_visible()
 
@@ -218,107 +218,30 @@ def test_TC_ADDPOINT_021_network_prefills_from_row(page, credentials):
 
 
 # --- Network field (022-028) ------------------------------------------------
-def test_TC_ADDPOINT_022_network_can_change(page, credentials):
+def test_TC_ADDPOINT_022_network_cannot_change(page, credentials):
     modal = modal_ctx(page, credentials, second_network=True).modal
     assert td.NETWORK_NAME in modal.selected_network()
-    modal.select_network_option(td.NETWORK_SECOND)
-    assert td.NETWORK_SECOND in modal.selected_network()
+    expect(modal.network_input).to_be_disabled()
+    expect(modal.network_helper).to_have_text(td.NETWORK_HELPER)
 
 
-@pytest.mark.xfail(reason="UI says network is optional; sheet says required. Confirm which is right.")
-def test_TC_ADDPOINT_023_network_required(page, credentials):
+def test_TC_ADDPOINT_023_network_field_not_optional(page, credentials):
     modal = modal_ctx(page, credentials).modal
+    modal.fill_point_name(unique("Point_Network_Optional_Test"))
     modal.select_type(td.TYPE_CHAMBER)
-    modal.fill_point_name(unique("Point_Network_Required_Test"))
-    modal.clear_network()
+    expect(modal.network_input).to_be_disabled()
+    assert td.NETWORK_NAME in modal.selected_network()
+    expect(modal.network_helper).to_have_text(td.NETWORK_HELPER)
     modal.create()
-    expect(modal.network_helper).to_be_visible()
-    expect(modal.modal_heading).to_be_visible()
+    expect(modal.success_toast).to_be_visible()
 
-
-@pytest.mark.skip(reason="Delete case: requires deleting a network.")
-def test_TC_ADDPOINT_024_deleted_and_no_row_networks_hidden(page, credentials):
-    pass
-
-def test_TC_ADDPOINT_025_network_dropdown_filter(page, credentials):
-    modal = modal_ctx(page, credentials, lalitpur=True).modal
-    dropdown = modal.network_input
-
-    expect(dropdown).to_be_visible()
-
-    # Verify both networks are initially available.
-    options = dropdown.locator("option")
-
-    expect(
-        options.filter(has_text=td.NETWORK_LALITPUR)
-    ).to_have_count(2)
-
-    # Attempt to search for Lalitpur.
-    dropdown.click()
-    dropdown.press_sequentially("Lalitpur")
-
-    expect(
-        options.filter(has_text=td.NETWORK_LALITPUR)
-    ).to_have_count(1)
-
-    expect(
-        options.filter(has_text=td.NETWORK_NAME)
-    ).to_have_count(0)
-
-
-def test_TC_ADDPOINT_026_network_dropdown_scrollable(page, credentials):
+def test_TC_ADDPOINT_024_network_disabled_for_all_types(page, credentials):
     modal = modal_ctx(page, credentials).modal
-    dropdown = modal.network_input
-
-    expect(dropdown).to_be_visible()
-
-    # Store the initially selected network.
-    original_value = dropdown.input_value()
-
-    # Verify that multiple network options are available.
-    options = dropdown.locator("option")
-    option_count = options.count()
-
-    assert option_count > 1, (
-        f"Expected multiple network options, found {option_count}"
-    )
-
-    # Open and navigate through the native dropdown.
-    dropdown.click()
-    dropdown.press("PageDown")
-
-    # Verify that keyboard scrolling changes the selected option.
-    expect(dropdown).not_to_have_value(original_value)
-
-    # Navigate to the last network option.
-    dropdown.press("End")
-
-    last_option_value = options.last.get_attribute("value")
-
-    expect(dropdown).to_have_value(last_option_value)
-
-    # Restore the original network selection.
-    dropdown.select_option(value=original_value)
-
-    expect(dropdown).to_have_value(original_value)
-
-
-
-@pytest.mark.skip(reason="Delete case: requires deleting a network.")
-def test_TC_ADDPOINT_027_deleted_network_not_listed(page, credentials):
-    pass
-
-
-def test_TC_ADDPOINT_028_network_xss_shown_plain(page, credentials):
-    dialogs = watch_dialogs(page)
-    modal_ctx(page, credentials).modal.network_input.click()
-    count = page.evaluate(
-        "() => [...document.querySelectorAll('script')]"
-        ".filter(s => (s.textContent || '').includes(\"alert('XSS')\")).length"
-    )
-    assert count == 0
-    assert not dialogs
-
+    for type_code in td.TYPE_OPTIONS[2:]:
+        modal.select_type(type_code)
+        expect(modal.network_input).to_be_disabled()
+        assert td.NETWORK_NAME in modal.selected_network()
+        expect(modal.network_helper).to_have_text(td.NETWORK_HELPER)
 
 # --- Validation and fields (029-044) ----------------------------------------
 def test_TC_ADDPOINT_029_empty_name_blocked(page, credentials):
