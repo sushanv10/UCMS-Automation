@@ -168,26 +168,45 @@ class EditPointModal(ActiveToggleMixin, FormModal):
         expect(self.modal_heading).to_have_text(f"{td.TITLE_PREFIX}{name}")
 
     def verify_form(
-        self, *, name: str, type_label: str, network_id: str, landmark: str = "",
-        name_label: str = td.NAME_LABEL, name_helper: str | None = None, active: bool = True,
+        self,
+        *,
+        name: str,
+        type_label: str,
+        network_id: str,
+        network_name: str | None = None,
+        landmark: str = "",
+        name_label: str = td.NAME_LABEL,
+        name_helper: str | None = None,
+        active: bool = True,
     ):
         """Title, fields, helper text, marker, Active and buttons of a saved point."""
         self.verify_title(name)
+
         expect(self.label(name_label)).to_be_visible()
         expect(self.id_input).to_be_disabled()
-        expect(self.id_input).to_have_value(re.compile(rf"^{td.POINT_ID_PATTERN}$"))
+        expect(self.id_input).to_have_value(
+            re.compile(rf"^{td.POINT_ID_PATTERN}$")
+        )
         expect(self.name_input).to_have_value(name)
+
         if name_helper:
             expect(self.name_input).to_be_disabled()
             expect(self.helper(name_helper)).to_be_visible()
         else:
             expect(self.name_input).to_be_enabled()
+
+        # Verify the selected network
+        expected_network_name = network_name or td.NETWORK_NAME
+
         expect(self.network_select.locator("option:checked")).to_have_text(
-            f"{network_id}{td.NETWORK_SEPARATOR}{td.NETWORK_NAME}"
+            f"{network_id}{td.NETWORK_SEPARATOR}{expected_network_name}"
         )
+
         expect(self.type_select.locator("option:checked")).to_have_text(type_label)
         expect(self.landmark_input).to_have_value(landmark)
-        expect(self.geo_input).to_have_value(re.compile(r"-?\d+\.\d+,\s*-?\d+\.\d+"))
+        expect(self.geo_input).to_have_value(
+            re.compile(r"-?\d+\.\d+,\s*-?\d+\.\d+")
+        )
         expect(self.draggable_marker).to_be_visible()
         expect(self.active_checkbox).to_be_checked(checked=active)
         expect(self.cancel_button).to_be_visible()
